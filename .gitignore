@@ -258,3 +258,6 @@ venv/
 
 # 로컬 백업 번들
 *.bundle
+
+# config.toml 자동 백업 (토큰 등 로컬 설정 — 저장소에 넣지 않음)
+config.toml.bak-*
