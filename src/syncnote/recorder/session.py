@@ -349,6 +349,12 @@ class RecordingSession:
     def _handle_audio_track_errors(self, audio_results: list, result: SessionResult) -> None:
         """오디오 트랙 결과 중 마이크 에러 발생 시 전환을 트리거하고 경고를 기록합니다."""
         for track in audio_results:
+            again = getattr(track, "reopened_source", None)
+            if track.name == "mic" and again is not None and self._mic_source not in (None, _UNSET):
+                # 다른 포트에 다시 꽂은 같은 마이크(새 장치)로 이어 붙였음 — 다음 조각부터 그 장치로.
+                # (mic_device 를 적은 경우는 _mic_source 가 None 이고, 조각마다 이름으로 다시 찾음)
+                log.info("마이크를 다시 꽂은 장치로 바꿉니다: '%s'", getattr(again, "name", ""))
+                self._mic_source = again
             if track.error:
                 result.warnings.append(f"세그먼트 {track.name}: {track.error}")
                 if track.name == "mic":

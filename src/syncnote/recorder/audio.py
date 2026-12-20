@@ -72,6 +72,9 @@ class TrackResult:
     filled_sec: float = 0.0
     # 프로그램이 처리한 마이크 소리(micdsp.py). 없거나 처리 중 실패했으면 None — 합칠 때 원본을 씁니다.
     dsp_path: Path | None = None
+    # 녹음 중 '다시 꽂은 같은 마이크'(다른 포트 → 새 장치)로 이어 붙였으면 그 장치. 세션이 다음
+    # 조각부터 이걸 씁니다 — 안 그러면 조각마다 옛 장치부터 열다 실패해 '전환' 경고가 반복됨.
+    reopened_source: object | None = None
 
     @property
     def seconds(self) -> float:
@@ -277,12 +280,23 @@ class AudioTrack(threading.Thread):
             wav.setsampwidth(2)  # int16
             wav.setframerate(self.samplerate)
 
-            from .dshow_mic import open_recording
+            from .dshow_mic import SameMicAgain, open_recording
 
             def switched(alt, why: str) -> None:
-                log.warning("[%s] %s → 같은 장치를 ffmpeg(DirectShow)로 엽니다: %s",
-                            self.track_name, why, alt.name)
-                self.device_label = f"{alt.name} (ffmpeg DirectShow)"
+                if isinstance(alt, SameMicAgain):
+                    # 다른 포트에 다시 꽂아 새 장치가 된 같은 마이크 — 세션이 다음 조각부터 이걸 씀
+                    found = alt.found
+                    name = str(getattr(found, "name", "") or alt.name)
+                    log.warning("[%s] %s → 다시 꽂은 같은 마이크를 찾아 엽니다: %s",
+                                self.track_name, why, name)
+                    self.device_label = name
+                    self.result.reopened_source = found
+                    return
+                how = getattr(alt, "label", "soundcard")
+                log.warning("[%s] %s → 같은 장치를 %s(으)로 엽니다: %s",
+                            self.track_name, why, how, alt.name)
+                self.device_label = alt.name if how == "soundcard" else f"{alt.name} ({how})"
+                self.result.reopened_source = None
 
             # soundcard 가 형식 문제로 못 여는 마이크(메인보드 단자 등)는 같은 장치를 ffmpeg 로
             with open_recording(self.source, samplerate=self.samplerate,
