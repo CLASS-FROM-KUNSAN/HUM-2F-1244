@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import queue
+import struct
 import threading
 import time
 import wave
@@ -78,6 +79,46 @@ class TrackResult:
         if not self.frames or not self.samplerate:
             return 0.0
         return self.frames / self.samplerate
+
+
+class FloatWavWriter:
+    """32-bit float WAV(WAVE_FORMAT_IEEE_FLOAT) 쓰기. 표준 wave 모듈은 정수 PCM 만 씁니다.
+
+    마이크 처리본(.dsp.wav)에 씁니다. 잡음 억제 뒤 조용한 구간은 -85 dBFS 안팎이라 16-bit 로 쓰면
+    작은 값이 0 으로 깎여(2026-12-20 실측 28.7%) 합칠 때 자동 증폭이 거친 양자화 잡음을 키웁니다.
+    헤더 길이는 close() 에서 채웁니다(wave 모듈과 같음). 읽는 쪽은 ffmpeg 라 float 를 그대로 받습니다.
+    """
+
+    HEADER_BYTES = 58
+
+    def __init__(self, path, channels: int, samplerate: int):
+        self.channels = int(channels)
+        self.samplerate = int(samplerate)
+        self._data_bytes = 0
+        self._f = Path(path).open("wb")  # noqa: SIM115 — close() 에서 닫음
+        self._f.write(self._header())
+
+    def _header(self) -> bytes:
+        ch, sr, n = self.channels, self.samplerate, self._data_bytes
+        return b"".join([
+            b"RIFF", struct.pack("<I", self.HEADER_BYTES - 8 + n), b"WAVE",
+            b"fmt ", struct.pack("<IHHIIHHH", 18, 3, ch, sr, sr * ch * 4, ch * 4, 32, 0),
+            b"fact", struct.pack("<II", 4, n // (4 * ch)),
+            b"data", struct.pack("<I", n),
+        ])
+
+    def writeframes(self, data: bytes) -> None:
+        self._f.write(data)
+        self._data_bytes += len(data)
+
+    def close(self) -> None:
+        if self._f.closed:
+            return
+        try:
+            self._f.seek(0)
+            self._f.write(self._header())
+        finally:
+            self._f.close()
 
 
 class AudioTrack(threading.Thread):
@@ -147,11 +188,8 @@ class AudioTrack(threading.Thread):
             return None
         try:
             self.dsp.t0 = self.result.started_at
-            w = wave.open(str(self.dsp_out_path), "wb")  # noqa: SIM115 — finally 에서 닫음
-            w.setnchannels(self.channels)
-            w.setsampwidth(2)
-            w.setframerate(self.samplerate)
-            return w
+            # 32-bit float — 잡음 억제로 아주 작아진 소리도 0 으로 깎이지 않게(FloatWavWriter)
+            return FloatWavWriter(self.dsp_out_path, self.channels, self.samplerate)
         except Exception as exc:  # noqa: BLE001
             log.warning("[%s] 소리 처리본을 만들지 못해 원본만 녹음합니다: %s", self.track_name, exc)
             self.dsp = None
@@ -163,7 +201,7 @@ class AudioTrack(threading.Thread):
         try:
             y = self.dsp.process(block)
             if len(y):
-                pcm = (np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2")
+                pcm = np.clip(y, -1.0, 1.0).astype("<f4")
                 w.writeframes(np.repeat(pcm[:, None], self.channels, axis=1).tobytes())
             return w
         except Exception as exc:  # noqa: BLE001 — 처리 실패로 녹음을 끊지 않음
@@ -187,7 +225,7 @@ class AudioTrack(threading.Thread):
         try:
             y = self.dsp.flush()
             if len(y):
-                pcm = (np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2")
+                pcm = np.clip(y, -1.0, 1.0).astype("<f4")
                 w.writeframes(np.repeat(pcm[:, None], self.channels, axis=1).tobytes())
             w.close()
         except Exception as exc:  # noqa: BLE001

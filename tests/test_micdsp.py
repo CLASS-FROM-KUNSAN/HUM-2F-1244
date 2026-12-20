@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 import types
 import wave
+from pathlib import Path
 
 import pytest
 
@@ -306,9 +307,41 @@ def test_mic_track_writes_a_processed_copy_next_to_the_raw_wav(tmp_path, monkeyp
     results = {r.name: r for r in rec.stop()}
     mic = results["mic"]
     assert mic.dsp_path is not None and mic.dsp_path.name == "seg.mic.dsp.wav"
-    with wave.open(str(mic.path)) as a, wave.open(str(mic.dsp_path)) as b:
-        assert a.getnframes() == b.getnframes() and b.getnchannels() == a.getnchannels()
+    ch, sr, data = _read_float_wav(mic.dsp_path)
+    with wave.open(str(mic.path)) as a:
+        assert a.getnframes() == len(data) // ch and ch == a.getnchannels()
+        assert sr == a.getframerate()
     assert results["system"].dsp_path is None
+
+
+def _read_float_wav(path):
+    """FloatWavWriter 가 쓴 파일을 헤더대로 읽음 → (채널, 샘플레이트, float32 배열)."""
+    import struct
+
+    raw = Path(path).read_bytes()
+    assert raw[:4] == b"RIFF" and raw[8:12] == b"WAVE"
+    assert struct.unpack("<I", raw[4:8])[0] == len(raw) - 8
+    fmt_size, tag, ch, sr, byte_rate, align, bits = struct.unpack("<IHHIIHH", raw[16:36])
+    assert (fmt_size, tag, bits, align, byte_rate) == (18, 3, 32, ch * 4, sr * ch * 4)
+    assert raw[38:42] == b"fact" and raw[50:54] == b"data"
+    n = struct.unpack("<I", raw[54:58])[0]
+    assert n == len(raw) - 58 and struct.unpack("<I", raw[46:50])[0] == n // (4 * ch)
+    return ch, sr, np.frombuffer(raw[58:], dtype="<f4")
+
+
+def test_float_wav_keeps_sounds_too_small_for_16_bit(tmp_path):
+    """처리본은 float: 16-bit 한 칸(-96 dBFS)보다 작은 소리도 0 으로 깎이지 않음(2026-12-20 실측 28.7%)."""
+    from syncnote.recorder.audio import FloatWavWriter
+
+    x = np.array([1e-6, -3e-7, 0.5, -1.0], dtype="<f4")
+    w = FloatWavWriter(tmp_path / "f.wav", 2, 48000)
+    w.writeframes(np.repeat(x[:, None], 2, axis=1).tobytes())
+    w.close()
+    w.close()                                   # 두 번 닫아도 괜찮음(실패 처리 경로)
+    ch, sr, data = _read_float_wav(tmp_path / "f.wav")
+    assert (ch, sr) == (2, 48000)
+    assert np.array_equal(data.reshape(-1, 2)[:, 0], x)
+    assert np.count_nonzero(data) == data.size
 
 
 def test_processing_failure_keeps_the_raw_recording(tmp_path):
