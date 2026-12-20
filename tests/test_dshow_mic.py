@@ -379,3 +379,131 @@ def test_prefer_dshow_puts_ffmpeg_first_but_keeps_soundcard_as_backup():
     cands = D._candidates(SoundcardMic(), prefer_dshow=True, alt=None,
                           chain=lambda s: [ff, D.SoxMic("m", "sox")])
     assert [c.label for c in cands] == ["ffmpeg DirectShow", "soundcard", "SoX"]
+
+
+# -- 다른 USB 포트에 다시 꽂은 같은 마이크 ---------------------------------------------
+# 일련번호가 없는 USB 마이크는 다른 포트에 꽂으면 Windows 가 새 장치(새 ID)로 잡고, 이름에
+# 순번을 붙입니다('마이크 (2- USB PnP Sound Device)'). 원래 장치 객체로는 영영 못 열고,
+# 원래 이름과는 서로를 품지도 않아 이름으로도 못 찾았습니다.
+USB = "마이크(USB PnP Sound Device)"
+USB2 = "마이크 (2- USB PnP Sound Device)"
+
+
+@pytest.mark.parametrize("a, b, same", [
+    (USB, USB2, True),
+    (USB, "마이크 (USB PnP Sound Device)", True),                 # 괄호 앞 공백 차이
+    ("Microphone (3- Focusrite USB Audio)", "Microphone (Focusrite USB Audio)", True),
+    ("마이크(USB2.0 MIC)", "마이크(USB2.0 MIC)", True),
+    ("마이크(USB2.0 MIC)", "마이크(USB PnP Sound Device)", False),
+    ("마이크 (2- USB PnP Sound Device)", "스테레오 믹스 (2- USB PnP Sound Device)", False),
+])
+def test_base_name_ignores_windows_instance_number(a, b, same):
+    assert (D.base_name(a) == D.base_name(b)) is same
+
+
+def test_match_name_finds_the_renumbered_device():
+    assert D.match_name(USB, (USB2, "마이크 배열 (인텔)")) == USB2
+    assert D.match_name(USB2, (USB,)) == USB
+
+
+class Plugged(Flaky):
+    def __init__(self, name, dev_id, **kw):
+        super().__init__(name, **kw)
+        self.id = dev_id
+
+
+def test_same_mic_again_finds_only_the_same_mic_on_a_new_port():
+    old = Plugged(USB, "port1")
+    other = Plugged("마이크 배열 (인텔)", "intel")
+    found = []
+    again = D.SameMicAgain(old, finder=lambda: found)
+    with pytest.raises(RuntimeError, match="보이지 않음"):
+        again.recorder(samplerate=10, channels=2)          # 아직 안 꽂음
+    found[:] = [old, other]                                 # 원래 ID(그건 첫 방법 몫)·다른 마이크는 안 씀
+    with pytest.raises(RuntimeError):
+        again.recorder(samplerate=10, channels=2)
+    new = Plugged(USB2, "port2")
+    found.append(new)
+    with again.recorder(samplerate=10, channels=2) as r:
+        assert r.record(4)[0, 0] == 0.5
+    assert again.found is new
+
+
+def test_recording_continues_after_replugging_into_another_port():
+    """녹음 중 뽑고 → 한동안 없다가 → 다른 포트에 꽂으면, 그 새 장치로 이어 녹음(시간은 무음으로 맞춤)."""
+    clock = Clock()
+    old = Plugged(USB, "port1", reads=1)
+    present = [old]
+    with D.open_recording(old, samplerate=10, channels=2, alt=lambda s: None,
+                          again=lambda s: D.SameMicAgain(s, finder=lambda: present),
+                          resilient=True, clock=clock, sleep=clock.sleep) as rr:
+        assert rr.record(4)[0, 0] == 0.5
+        old.open_error = OSError("장치가 없음")             # 뽑힘: 원래 ID 로는 다시 못 엶
+        present[:] = []
+        for _ in range(5):
+            assert rr.record(4)[0, 0] == 0.0                # 없는 동안 무음
+        new = Plugged(USB2, "port2", reads=99, value=0.25)
+        present[:] = [new]                                  # 다른 포트에 꽂음
+        clock.t += 30.0                                     # 다음 재시도 시각(최대 30초 간격)
+        got = [rr.record(4) for _ in range(200)]
+        assert any(g[0, 0] == 0.25 for g in got)            # 새 장치 소리
+    assert new.opened >= 1
+    assert any("다시 꽂은 같은 마이크" in e for e in rr.events)
+
+
+def test_probe_never_measures_another_device_under_this_name(monkeypatch):
+    """장치 시험(resilient=False)은 '다시 찾기' 를 안 함 — 같은 모델 둘이면 다른 쪽을 재게 됨."""
+    old = Plugged(USB, "port1", open_error=OSError("없음"))
+    twin = Plugged(USB2, "port2", value=0.25)
+    monkeypatch.setattr(D, "alternatives", lambda s: [])
+    monkeypatch.setattr(D, "_same_mic_again", lambda s: D.SameMicAgain(s, finder=lambda: [twin]))
+    with pytest.raises(RuntimeError), D.open_recording(old, samplerate=10, channels=2):
+        pass
+    assert twin.opened == 0
+    with D.open_recording(old, samplerate=10, channels=2, resilient=True) as rr:
+        assert rr.record(4)[0, 0] == 0.25                   # 녹음에서는 이어 붙임
+    assert twin.opened == 1
+
+
+def test_same_mic_again_only_for_windows_soundcard_mics():
+    assert isinstance(D._same_mic_again(SoundcardMic(USB), platform="win32"), D.SameMicAgain)
+    assert D._same_mic_again(SoundcardMic(USB), platform="linux") is None
+    loop = SoundcardMic(USB)
+    loop.isloopback = True
+    assert D._same_mic_again(loop, platform="win32") is None
+    assert D._same_mic_again(D.DshowMic(USB, "ffmpeg.exe"), platform="win32") is None
+    assert D._same_mic_again(SoundcardMic(""), platform="win32") is None
+
+
+def test_order_with_replug_step_and_prefer_dshow():
+    ff = D.DshowMic("m", "ffmpeg.exe")
+    again = lambda s: D.SameMicAgain(s, finder=lambda: [])   # noqa: E731
+    labels = lambda cands: [c.label for c in cands]          # noqa: E731
+    base = D._candidates(SoundcardMic(USB), prefer_dshow=False, alt=None,
+                         chain=lambda s: [ff], again=again)
+    assert labels(base) == ["soundcard", D.SameMicAgain.label, "ffmpeg DirectShow"]
+    pref = D._candidates(SoundcardMic(USB), prefer_dshow=True, alt=None,
+                         chain=lambda s: [ff], again=again)
+    assert labels(pref) == ["ffmpeg DirectShow", "soundcard", D.SameMicAgain.label]
+
+
+def test_configured_full_name_still_found_after_renumbering():
+    """mic_device 에 전체 이름을 적은 PC: 다른 포트에 꽂아 '2- ' 가 붙어도 이름으로 찾음."""
+    mics = [Plugged("마이크 배열 (인텔)", "intel"), Plugged(USB2, "port2")]
+    assert devices._find_by_name(USB, mics).name == USB2
+    assert devices._find_by_name("USB PnP", mics).name == USB2      # 일부 이름은 예전처럼
+    assert devices._find_by_name("Focusrite", mics) is None
+
+
+def test_session_keeps_the_replugged_device_for_the_next_segment():
+    from syncnote.recorder import session as S
+
+    old, new = Plugged(USB, "port1"), Plugged(USB2, "port2")
+    sess = S.RecordingSession.__new__(S.RecordingSession)
+    sess._mic_source, sess._mic_silent_streak = old, 0
+    track = type("T", (), {"name": "mic", "error": None, "silent": False, "reopened_source": new})()
+    sess._handle_audio_track_errors([track], None)
+    assert sess._mic_source is new
+    sess._mic_source = None                    # mic_device 를 적은 경우: 이름으로 다시 찾으므로 그대로
+    sess._handle_audio_track_errors([track], None)
+    assert sess._mic_source is None
