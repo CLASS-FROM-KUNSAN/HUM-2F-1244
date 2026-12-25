@@ -107,6 +107,36 @@ def _join_vault_threads(threads, wait_s: float = 300.0) -> None:
         log.warning("암호 컨테이너 뒷정리가 %.0f초 안에 안 끝났습니다(지킴이가 다시)", wait_s)
 
 
+class _Finalizer:
+    """세그먼트 마무리(합치기·정리·업로드 콜백)를 녹음 루프 밖에서 들어온 순서대로 하나씩 합니다.
+
+    하나뿐인 이유: 업로드·전사 순서가 세그먼트 순서와 같아야 하고, 합치기(ffmpeg)를 여러 개 동시에
+    돌리면 녹음 중인 PC 의 CPU 를 그만큼 더 씁니다. 마무리가 세그먼트보다 오래 걸리면 줄을 섭니다."""
+
+    def __init__(self) -> None:
+        self._q: queue.Queue = queue.Queue()
+        self._t = threading.Thread(target=self._loop, name="segment-finalize", daemon=True)
+        self._t.start()
+
+    def submit(self, job: Callable[[], None]) -> None:
+        self._q.put(job)
+
+    def _loop(self) -> None:
+        while True:
+            job = self._q.get()
+            if job is None:
+                return
+            try:
+                job()
+            except Exception:  # noqa: BLE001 — 작업자가 죽으면 뒤 세그먼트가 전부 안 올라감
+                log.exception("세그먼트 마무리 작업 실패")
+
+    def close(self) -> None:
+        """남은 작업을 다 끝낼 때까지 기다립니다."""
+        self._q.put(None)
+        self._t.join()
+
+
 class RecordingSession:
     def __init__(
         self,
@@ -598,53 +628,62 @@ class RecordingSession:
         index = 0
         fails = 0
 
-        while not self._stop_event.is_set() and time.time() < deadline:
-            index += 1
-            remaining_min = (deadline - time.time()) / 60
-            this_len = min(seg_minutes, remaining_min)
-            if this_len <= 0.05:
-                break
-            # 화면 ffmpeg 가 연달아 곧바로 죽으면 이번 세그먼트는 소리만(소리를 잃지 않게).
-            # 다음 세그먼트에서 화면을 다시 시도합니다.
-            video_this = video_on and self._video_quick_deaths < 2
-            if video_on and not video_this:
-                log.warning("화면 녹화가 연달아 곧바로 멈춰 이번 세그먼트는 소리만 녹음합니다"
-                            "(다음 세그먼트에서 화면을 다시 시도).")
-                self._video_quick_deaths = 0
-            self._video_died = False
-            seg_t0 = time.time()
-            seg_dir = self._segment_dir(out_dir)
-            try:
-                segment = self._record_segment(index, seg_dir, this_len, container,
-                                               video_this, audio_on, result)
-                fails = 0
-            except Exception as exc:
-                # 한 세그먼트가 실패했다고 녹화 전체를 멈추지 않습니다 — 그러면 수업의 나머지가
-                # 통째로 빕니다. 간격을 두고(5 → 15 → 30 → 60초) 다음 세그먼트로 다시 시도합니다.
-                log.exception("세그먼트 %d 실패 — 잠시 뒤 다음 세그먼트로 계속합니다", index)
-                result.warnings.append(f"세그먼트 {index} 실패(녹화는 계속): {exc}")
-                self._close_vault()
-                wait = (5, 15, 30, 60)[min(fails, 3)]
-                fails += 1
-                self._stop_event.wait(min(wait, max(0.0, deadline - time.time())))
-                continue
-            if self._video_died:
-                # 화면 ffmpeg 가 죽어 세그먼트를 일찍 마무리했음 — 세션은 계속(다음 세그먼트에서 다시 켬)
-                quick = time.time() - seg_t0 < 60
-                self._video_quick_deaths = self._video_quick_deaths + 1 if quick else 0
-            else:
-                self._video_quick_deaths = 0
-            if segment is not None:
-                v = getattr(self, "_vault", None)
-                if v is not None:
-                    segment.vault, segment.vault_root = v.name, v.mounted_root
-                result.segments.append(segment)
-                if self.on_segment_done:
-                    try:
-                        self.on_segment_done(segment)
-                    except Exception:
-                        log.exception("세그먼트 후처리 콜백 실패")
-            self._close_vault()                # 다음 세그먼트는 다시 고름(남은 공간이 돌아왔을 수도)
+        # 소리 장치는 세그먼트를 넘어 열어 두고(#3), 마무리(합치기·업로드)는 뒤에서 순서대로(#1)
+        self._deadline, self._rotating, self._handoff = deadline, True, None
+        self._finalizer = _Finalizer()
+        try:
+            while not self._stop_event.is_set() and time.time() < deadline:
+                index += 1
+                remaining_min = (deadline - time.time()) / 60
+                this_len = min(seg_minutes, remaining_min)
+                if this_len <= 0.05:
+                    break
+                # 화면 ffmpeg 가 연달아 곧바로 죽으면 이번 세그먼트는 소리만(소리를 잃지 않게).
+                # 다음 세그먼트에서 화면을 다시 시도합니다.
+                video_this = video_on and self._video_quick_deaths < 2
+                if video_on and not video_this:
+                    log.warning("화면 녹화가 연달아 곧바로 멈춰 이번 세그먼트는 소리만 녹음합니다"
+                                "(다음 세그먼트에서 화면을 다시 시도).")
+                    self._video_quick_deaths = 0
+                self._video_died = False
+                seg_t0 = time.time()
+                seg_dir = self._segment_dir(out_dir)
+                try:
+                    segment = self._record_segment(index, seg_dir, this_len, container,
+                                                   video_this, audio_on, result)
+                    fails = 0
+                except Exception as exc:
+                    # 한 세그먼트가 실패했다고 녹화 전체를 멈추지 않습니다 — 그러면 수업의 나머지가
+                    # 통째로 빕니다. 간격을 두고(5 → 15 → 30 → 60초) 다음 세그먼트로 다시 시도합니다.
+                    log.exception("세그먼트 %d 실패 — 잠시 뒤 다음 세그먼트로 계속합니다", index)
+                    result.warnings.append(f"세그먼트 {index} 실패(녹화는 계속): {exc}")
+                    self._close_vault()
+                    wait = (5, 15, 30, 60)[min(fails, 3)]
+                    fails += 1
+                    self._stop_event.wait(min(wait, max(0.0, deadline - time.time())))
+                    continue
+                if self._video_died:
+                    # 화면 ffmpeg 가 죽어 세그먼트를 일찍 마무리했음 — 세션은 계속(다음 세그먼트에서 다시 켬)
+                    quick = time.time() - seg_t0 < 60
+                    self._video_quick_deaths = self._video_quick_deaths + 1 if quick else 0
+                else:
+                    self._video_quick_deaths = 0
+                if segment is not None:
+                    v = getattr(self, "_vault", None)
+                    if v is not None:
+                        segment.vault, segment.vault_root = v.name, v.mounted_root
+                    result.segments.append(segment)
+                    if self.on_segment_done:
+                        try:
+                            self.on_segment_done(segment)
+                        except Exception:
+                            log.exception("세그먼트 후처리 콜백 실패")
+                self._close_vault()                # 다음 세그먼트는 다시 고름(남은 공간이 돌아왔을 수도)
+        finally:
+            self._rotating = False
+            self._drop_handoff()                # 넘겨 두었는데 다음 세그먼트가 없으면 닫음
+            fin, self._finalizer = self._finalizer, None
+            fin.close()                         # 남은 마무리·업로드를 다 끝낸 뒤 돌아감
 
         self._close_spare()                    # 미리 만들어 둔 빈 컨테이너 정리(기다리지 않음)
         result.ended_at = datetime.now()
@@ -823,6 +862,11 @@ class RecordingSession:
             return
         self._vault = None
         self._vault_tags = None
+        self._dismount_bg(v)
+
+    def _dismount_bg(self, v) -> None:
+        if v is None:
+            return
 
         def _dismount() -> None:
             try:
@@ -912,6 +956,95 @@ class RecordingSession:
         return files
 
     # -- 세그먼트 하나 -----------------------------------------------
+    # -- 세그먼트 경계에서 소리를 비우지 않기 -------------------------------
+    # 예전: 녹음 멈춤 → 합치기 → 업로드(동기) → 장치 다시 열기. 그동안(합치기·업로드 수 분 + 장치 열기
+    # 1~2초) 소리가 통째로 비었습니다. 이제 장치는 열어 둔 채 다음 파일로 넘기고(#3), 합치기·업로드는
+    # 작업자 하나가 뒤에서 순서대로 합니다(#1). run() 밖에서 부르면(복구·테스트) 예전처럼 끝까지 합니다.
+    _ROTATE_MIN_LEFT_MIN = 0.5   # 남은 시간이 이보다 짧으면 넘기지 않음(화면 멈춤 최대 20초 + 여유)
+
+    def _may_rotate(self) -> bool:
+        return (bool(getattr(self, "_rotating", False))
+                and not self._stop_event.is_set()
+                # 금고(다른 드라이브 컨테이너)는 세그먼트마다 따로 — 해제될 곳에 다음 파일을 두지 않음
+                and getattr(self, "_vault", None) is None
+                and (getattr(self, "_deadline", 0.0) - time.time()) / 60 > self._ROTATE_MIN_LEFT_MIN)
+
+    def _end_audio(self, audio_rec, work: Path, index: int) -> tuple[list, float]:
+        """이 세그먼트의 소리를 끝냅니다 — (결과, 시작 시각). 넘길 수 있으면 장치는 닫지 않습니다."""
+        if audio_rec is None:
+            return [], 0.0
+        started = audio_rec.started_at
+        if self._may_rotate():
+            nxt = datetime.now()
+            nstem = f"{nxt:%Y%m%d_%H%M%S}_part{index + 1:03d}"
+            olds = audio_rec.rotate(work, nstem)
+            if isinstance(olds, list):
+                self._handoff = (audio_rec, Path(work), nstem, nxt, index + 1,
+                                 getattr(audio_rec, "mic_source", None))
+                return olds, started
+        return audio_rec.stop(), started
+
+    def _take_handoff(self, work: Path, index: int, stem: str, now: datetime):
+        """앞 세그먼트가 넘겨 둔 녹음기를 이어받습니다 — (녹음기 또는 None, stem, now)."""
+        h, self._handoff = getattr(self, "_handoff", None), None
+        if h is None:
+            return None, stem, now
+        rec, h_work, h_stem, h_now, h_index, h_mic = h
+        tracks = list(getattr(rec, "tracks", []) or [])
+        why = ("다른 폴더" if Path(work) != h_work else "세그먼트 번호가 다름" if h_index != index
+               else "마이크가 바뀜" if h_mic is not self._resolve_mic()
+               else "멈춘 트랙이 있음" if not tracks or not all(t.is_alive() for t in tracks) else "")
+        if not why:
+            log.info("세그먼트 %d: 소리 장치를 닫지 않고 이어서 녹음합니다", index)
+            return rec, h_stem, h_now
+        self._drop_handoff(rec, why)
+        return None, stem, now
+
+    def _drop_handoff(self, rec=None, why: str = "녹화 끝") -> None:
+        """이어받지 못한 녹음기를 멈추고, 넘긴 뒤 몇 초 쌓인 파일은 지웁니다(예전엔 그 시간이 아예 빔)."""
+        if rec is None:
+            h, self._handoff = getattr(self, "_handoff", None), None
+            if h is None:
+                return
+            rec = h[0]
+        log.info("이어 녹음하지 않고 소리 장치를 새로 엽니다(%s)", why)
+        try:
+            for t in rec.stop():
+                for p in (t.path, getattr(t, "dsp_path", None)):
+                    if p:
+                        Path(p).unlink(missing_ok=True)
+        except Exception as exc:  # noqa: BLE001 — 정리 실패로 녹화를 멈추지 않음
+            log.debug("넘긴 녹음 정리 생략: %s", exc)
+
+    def _finish_or_defer(self, index: int, finish, result: SessionResult) -> Segment | None:
+        """run() 안이면 마무리를 작업자에게 넘기고 None, 아니면 바로 마무리해 Segment 를 돌려줌."""
+        fin = getattr(self, "_finalizer", None)
+        if fin is None:
+            return finish()
+        # 금고 해제는 이 세그먼트 마무리·업로드가 끝난 뒤 — run() 의 _close_vault 가 건드리지 않게 떼어 둠
+        vault, self._vault, self._vault_tags = getattr(self, "_vault", None), None, None
+
+        def job() -> None:
+            try:
+                segment = finish()
+            except Exception as exc:  # noqa: BLE001 — 한 세그먼트 마무리 실패로 나머지를 잃지 않음
+                log.exception("세그먼트 %d 마무리 실패", index)
+                result.warnings.append(f"세그먼트 {index} 마무리 실패: {exc}")
+                segment = None
+            if segment is not None:
+                if vault is not None:
+                    segment.vault, segment.vault_root = vault.name, vault.mounted_root
+                result.segments.append(segment)
+                if self.on_segment_done:
+                    try:
+                        self.on_segment_done(segment)
+                    except Exception:
+                        log.exception("세그먼트 후처리 콜백 실패")
+            self._dismount_bg(vault)
+
+        fin.submit(job)
+        return None
+
     def _record_segment(self, index: int, out_dir: Path, minutes: float, container: str,
                         video_on: bool, audio_on: bool, result: SessionResult) -> Segment | None:
         cfg = self.cfg
@@ -956,6 +1089,9 @@ class RecordingSession:
 
         audio_rec = None
         if audio_on:
+            # 앞 세그먼트가 장치를 닫지 않고 이 세그먼트 파일로 넘겨 두었으면 그대로 이어받음(#3)
+            audio_rec, stem, now = self._take_handoff(work, index, stem, now)
+        if audio_on and audio_rec is None:
             audio_rec = AudioRecorder(
                 out_dir=work,
                 samplerate=int(cfg.get("recording.audio.samplerate", 48000)),
@@ -1050,8 +1186,8 @@ class RecordingSession:
         # --- 정지 ---
         ended_at = time.time()
         self._carry_silence(audio_rec, ended_at)
-        audio_results = audio_rec.stop() if audio_rec else []
-        audio_started = audio_rec.started_at if audio_rec else 0.0
+        # 다음 세그먼트가 이어지면 소리 장치는 닫지 않고 다음 파일로 넘김 — 경계에서 소리가 비지 않음
+        audio_results, audio_started = self._end_audio(audio_rec, work, index)
 
         # 모든 VideoRecorder 를 병렬로 멈춥니다.
         stopped_video_paths: list[tuple[Path | None, str]] = []
@@ -1079,154 +1215,163 @@ class RecordingSession:
 
         self._handle_audio_track_errors(audio_results, result)
 
-        # 합치기 전에: 디스크가 위험 수위면 비상 공간을 풀어 이번 합치기·업로드가 끝나게(storage.py).
-        try:
-            from .. import storage
-            need = sum(Path(t.path).stat().st_size for t in audio_results if Path(t.path).exists())
-            need += sum(Path(v).stat().st_size for v, _s in stopped_video_paths if v and Path(v).exists())
-            storage.release_reserve_if_low(self.layout.state, out_dir, need=need // 4)
-        except Exception as exc:  # noqa: BLE001 — 비상 공간 처리가 녹화를 막지 않음
-            log.debug("비상 공간 확인 생략: %s", exc)
+        # 여기부터는 마무리(합치기·정리) — run() 안에서는 녹음 루프 밖 작업자가 순서대로 합니다(#1).
+        # 다음 세그먼트가 바꿀 수 있는 세션 값은 지금 것을 잡아 둡니다.
+        vault_tags = getattr(self, "_vault_tags", None)
+        meta, broken = self.meta, self.broken
 
-        # --- 합치기: 모니터마다 독립 파일 ---
-        # 마이크는 프로그램이 처리한 소리(micdsp)가 있으면 그것으로 합칩니다. 전사는 원본 WAV 를 씁니다.
-        mux_inputs = [
-            MuxInput(_dsp_or_raw(t),
-                     t.name, t.started_at or audio_started)
-            for t in audio_results if t.path.exists() and not t.error
-        ]
-        wav_copies = {t.name: t.path for t in audio_results if t.path.exists()}
-        keep_wav = bool(cfg.get("transcribe.enabled", True))
-        audio_only = bool(getattr(self, "audio_only", False)) and bool(mux_inputs)
-
-        # 모니터가 여러 개면 모니터마다 mux, 하나면 기존대로.
-        final_paths: list[Path] = []
-        mux_failed: list[tuple[Path | None, str, Path, float, str]] = []
-        for video_path, sfx in ([] if audio_only else stopped_video_paths):
-            video_started = 0.0
-            if video_recs:
-                for vr, s in video_recs:
-                    if s == sfx and vr is not None:
-                        video_started = vr.started_at
-                        break
-            final = out_dir / f"{stem}{sfx}.{container}"
+        def _finish() -> Segment | None:
+            # 합치기 전에: 디스크가 위험 수위면 비상 공간을 풀어 이번 합치기·업로드가 끝나게(storage.py).
             try:
-                mux(
-                    final, video_path, video_started, mux_inputs,
-                    layout=str(cfg.get("recording.audio.track_layout", "separate")),
-                    delete_video=True,
-                    delete_audio=False,  # 마지막 mux 뒤에 한 번만 지웁니다
-                    meta=self.meta, segment_index=index, ended_at=ended_at,
-                    mic_gain_filter=autogain.from_config(cfg),
-                    extra_tags=getattr(self, "_vault_tags", None),
-                )
-                final_paths.append(final)
-                self._check_final(final, video_path, video_started, mux_inputs, ended_at, cfg)
-            except Exception as exc:
-                log.error("합치기 실패%s: %s", f" (모니터{sfx})" if multi else "", exc)
-                result.warnings.append(f"세그먼트 {index} 합치기 실패{sfx}: {exc}")
-                mux_failed.append((video_path, sfx, final, video_started, str(exc)))
+                from .. import storage
+                need = sum(Path(t.path).stat().st_size for t in audio_results if Path(t.path).exists())
+                need += sum(Path(v).stat().st_size for v, _s in stopped_video_paths if v and Path(v).exists())
+                storage.release_reserve_if_low(self.layout.state, out_dir, need=need // 4)
+            except Exception as exc:  # noqa: BLE001 — 비상 공간 처리가 녹화를 막지 않음
+                log.debug("비상 공간 확인 생략: %s", exc)
 
-        # 처리본(micdsp)은 합치기에만 씁니다 — 다 합쳤으면(실패했어도: 그땐 원본 WAV 가 기록) 지웁니다.
-        for t in audio_results:
-            dsp = getattr(t, "dsp_path", None)
-            if dsp:
+            # --- 합치기: 모니터마다 독립 파일 ---
+            # 마이크는 프로그램이 처리한 소리(micdsp)가 있으면 그것으로 합칩니다. 전사는 원본 WAV 를 씁니다.
+            mux_inputs = [
+                MuxInput(_dsp_or_raw(t),
+                         t.name, t.started_at or audio_started)
+                for t in audio_results if t.path.exists() and not t.error
+            ]
+            wav_copies = {t.name: t.path for t in audio_results if t.path.exists()}
+            keep_wav = bool(cfg.get("transcribe.enabled", True))
+            audio_only = bool(getattr(self, "audio_only", False)) and bool(mux_inputs)
+
+            # 모니터가 여러 개면 모니터마다 mux, 하나면 기존대로.
+            final_paths: list[Path] = []
+            mux_failed: list[tuple[Path | None, str, Path, float, str]] = []
+            for video_path, sfx in ([] if audio_only else stopped_video_paths):
+                video_started = 0.0
+                if video_recs:
+                    for vr, s in video_recs:
+                        if s == sfx and vr is not None:
+                            video_started = vr.started_at
+                            break
+                final = out_dir / f"{stem}{sfx}.{container}"
                 try:
-                    Path(dsp).unlink(missing_ok=True)
-                except OSError as exc:
-                    log.debug("처리본 삭제 실패(무시): %s", exc)
+                    mux(
+                        final, video_path, video_started, mux_inputs,
+                        layout=str(cfg.get("recording.audio.track_layout", "separate")),
+                        delete_video=True,
+                        delete_audio=False,  # 마지막 mux 뒤에 한 번만 지웁니다
+                        meta=meta, segment_index=index, ended_at=ended_at,
+                        mic_gain_filter=autogain.from_config(cfg),
+                        extra_tags=vault_tags,
+                    )
+                    final_paths.append(final)
+                    self._check_final(final, video_path, video_started, mux_inputs, ended_at, cfg)
+                except Exception as exc:
+                    log.error("합치기 실패%s: %s", f" (모니터{sfx})" if multi else "", exc)
+                    result.warnings.append(f"세그먼트 {index} 합치기 실패{sfx}: {exc}")
+                    mux_failed.append((video_path, sfx, final, video_started, str(exc)))
 
-        # WAV 삭제 (전사 불필요) or 이동. 소리만 녹음했으면 그 WAV 가 유일한 기록이라
-        # 전사 설정과 상관없이 남깁니다(파일을 만든 뒤 지울지는 pending 에 적어 둠).
-        # 합치기가 실패했어도 남깁니다 — 그때는 WAV 가 소리의 유일한 기록이고 따로 올립니다.
-        if not keep_wav and not audio_only and not mux_failed:
+            # 처리본(micdsp)은 합치기에만 씁니다 — 다 합쳤으면(실패했어도: 그땐 원본 WAV 가 기록) 지웁니다.
             for t in audio_results:
-                if t.path.exists():
+                dsp = getattr(t, "dsp_path", None)
+                if dsp:
                     try:
-                        t.path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-        else:
-            audio_dir = out_dir / "audio"
-            audio_dir.mkdir(exist_ok=True)
-            moved: dict[str, Path] = {}
-            for name, path in wav_copies.items():
-                if not path.exists():
-                    continue
-                target = audio_dir / path.name
-                try:
-                    path.replace(target)
-                    moved[name] = target
-                except OSError:
-                    moved[name] = path
-            wav_copies = moved
+                        Path(dsp).unlink(missing_ok=True)
+                    except OSError as exc:
+                        log.debug("처리본 삭제 실패(무시): %s", exc)
 
-        # 정상으로 마무리됨 — 일지가 남아 있으면 다음 시작 때 '꺼진 녹화' 로 봅니다
-        from .recover import clear_journal
-        clear_journal(work, stem)
-
-        # 작업 폴더 정리
-        try:
-            leftover = list(work.iterdir())
-            if leftover:
-                log.debug("작업 폴더에 %d개 파일이 남았습니다: %s", len(leftover), work)
+            # WAV 삭제 (전사 불필요) or 이동. 소리만 녹음했으면 그 WAV 가 유일한 기록이라
+            # 전사 설정과 상관없이 남깁니다(파일을 만든 뒤 지울지는 pending 에 적어 둠).
+            # 합치기가 실패했어도 남깁니다 — 그때는 WAV 가 소리의 유일한 기록이고 따로 올립니다.
+            if not keep_wav and not audio_only and not mux_failed:
+                for t in audio_results:
+                    if t.path.exists():
+                        try:
+                            t.path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
             else:
-                work.rmdir()
-        except OSError as exc:
-            log.debug("작업 폴더 정리 생략: %s", exc)
+                audio_dir = out_dir / "audio"
+                audio_dir.mkdir(exist_ok=True)
+                moved: dict[str, Path] = {}
+                for name, path in wav_copies.items():
+                    if not path.exists():
+                        continue
+                    target = audio_dir / path.name
+                    try:
+                        path.replace(target)
+                        moved[name] = target
+                    except OSError:
+                        moved[name] = path
+                wav_copies = moved
 
-        fallback = self._separate_after_mux_failure(
-            mux_failed, mux_inputs, wav_copies, out_dir, cfg, index, ended_at)
+            # 정상으로 마무리됨 — 일지가 남아 있으면 다음 시작 때 '꺼진 녹화' 로 봅니다
+            from .recover import clear_journal
+            clear_journal(work, stem)
 
-        if audio_only:
-            from .remux import write_pending
-            write_pending(
-                out_dir / f"{stem}.{container}",
-                [(t.name, wav_copies.get(t.name, t.path), t.started_at or audio_started)
-                 for t in audio_results if not t.error and wav_copies.get(t.name)],
-                layout=str(cfg.get("recording.audio.track_layout", "separate")),
-                meta=self.meta, segment_index=index, ended_at=ended_at,
-                delete_wav=not keep_wav, course_id=str(getattr(self.course, "id", "") or ""),
-                started=now)
-            # 예전에는 누가 `record remux` 를 손으로 돌릴 때까지 아무것도 올라가지 않았습니다(고아
-            # 파일). WAV 와 tracks.json(화면 없음)을 따로 올려 저장소 쪽(merge-tracks)이 소리 파일로
-            # 만듭니다. pending 은 PC 에서 나중에 직접 만들 때를 위해 그대로 둡니다.
-            from .separate import write_tracks
-            wavs = [(t.name, wav_copies.get(t.name, t.path), t.started_at or audio_started)
-                    for t in audio_results if not t.error and wav_copies.get(t.name)]
-            if wavs:
-                try:
-                    note = write_tracks(out_dir / f"{stem}.{container}", None, wavs,
-                                        layout=str(cfg.get("recording.audio.track_layout", "separate")),
-                                        meta=self.meta, segment_index=index, ended_at=ended_at,
-                                        mic_gain_filter=autogain.from_config(cfg),
-                                        reason="ffmpeg 없음 — 저장소 쪽에서 소리 파일로 만듦",
-                                        extra_tags=getattr(self, "_vault_tags", None))
-                    fallback.media.extend(Path(p) for _n, p, _s in wavs)
-                    fallback.notes.append(note)
-                except Exception as exc:  # noqa: BLE001 — 기록을 못 써도 녹음은 PC 에 남음
-                    log.error("tracks.json 을 쓰지 못했습니다(소리는 PC 에 남음): %s", exc)
+            # 작업 폴더 정리
+            try:
+                leftover = list(work.iterdir())
+                if leftover:
+                    log.debug("작업 폴더에 %d개 파일이 남았습니다: %s", len(leftover), work)
+                else:
+                    work.rmdir()
+            except OSError as exc:
+                log.debug("작업 폴더 정리 생략: %s", exc)
 
-        from .ffmpeg_util import duration_of
+            fallback = self._separate_after_mux_failure(
+                mux_failed, mux_inputs, wav_copies, out_dir, cfg, index, ended_at)
 
-        # 대표 파일(첫 번째 모니터)로 길이를 잽니다.
-        ref_path = final_paths[0] if final_paths else None
-        # ffprobe 가 없거나 실패하면(디스크 가득 참 등) None — 그때 '/ 60' 에서 죽으면 합친 파일이
-        # 있는데도 세그먼트가 넘겨지지 않아 올라가지 않았습니다. 벽시계로 대신합니다.
-        wall = max(0.0, time.time() - (audio_started or time.time()))
-        measured = duration_of(ref_path) if ref_path else None
-        seconds = measured if measured is not None else wall
+            if audio_only:
+                from .remux import write_pending
+                write_pending(
+                    out_dir / f"{stem}.{container}",
+                    [(t.name, wav_copies.get(t.name, t.path), t.started_at or audio_started)
+                     for t in audio_results if not t.error and wav_copies.get(t.name)],
+                    layout=str(cfg.get("recording.audio.track_layout", "separate")),
+                    meta=meta, segment_index=index, ended_at=ended_at,
+                    delete_wav=not keep_wav, course_id=str(getattr(self.course, "id", "") or ""),
+                    started=now)
+                # 예전에는 누가 `record remux` 를 손으로 돌릴 때까지 아무것도 올라가지 않았습니다(고아
+                # 파일). WAV 와 tracks.json(화면 없음)을 따로 올려 저장소 쪽(merge-tracks)이 소리 파일로
+                # 만듭니다. pending 은 PC 에서 나중에 직접 만들 때를 위해 그대로 둡니다.
+                from .separate import write_tracks
+                wavs = [(t.name, wav_copies.get(t.name, t.path), t.started_at or audio_started)
+                        for t in audio_results if not t.error and wav_copies.get(t.name)]
+                if wavs:
+                    try:
+                        note = write_tracks(out_dir / f"{stem}.{container}", None, wavs,
+                                            layout=str(cfg.get("recording.audio.track_layout", "separate")),
+                                            meta=meta, segment_index=index, ended_at=ended_at,
+                                            mic_gain_filter=autogain.from_config(cfg),
+                                            reason="ffmpeg 없음 — 저장소 쪽에서 소리 파일로 만듦",
+                                            extra_tags=vault_tags)
+                        fallback.media.extend(Path(p) for _n, p, _s in wavs)
+                        fallback.notes.append(note)
+                    except Exception as exc:  # noqa: BLE001 — 기록을 못 써도 녹음은 PC 에 남음
+                        log.error("tracks.json 을 쓰지 못했습니다(소리는 PC 에 남음): %s", exc)
 
-        # 합친 파일이 하나면 기존 Segment 그대로, 여러 개면 목록 중 첫 번째로.
-        # 하나도 못 합쳤으면 따로 올릴 원본 중 첫 번째(화면)가 대표입니다.
-        extra = fallback.ordered
-        primary_final = ref_path if ref_path else (
-            extra[0] if extra else out_dir / f"{stem}.{container}")
-        log.info("세그먼트 %d 완료: %s (%.1f분)%s", index, primary_final.name, seconds / 60,
-                 f" + {len(final_paths) - 1}개 추가 파일" if len(final_paths) > 1 else "")
-        if extra:
-            log.warning("세그먼트 %d: 합치지 못해 원본 %d개를 따로 올립니다: %s", index, len(extra),
-                        ", ".join(p.name for p in extra))
-        return Segment(index, primary_final, now, seconds,
-                       [t.name for t in audio_results], wav_copies,
-                       broken=self.broken, extra_files=extra)
+            from .ffmpeg_util import duration_of
+
+            # 대표 파일(첫 번째 모니터)로 길이를 잽니다.
+            ref_path = final_paths[0] if final_paths else None
+            # ffprobe 가 없거나 실패하면(디스크 가득 참 등) None — 그때 '/ 60' 에서 죽으면 합친 파일이
+            # 있는데도 세그먼트가 넘겨지지 않아 올라가지 않았습니다. 벽시계로 대신합니다.
+            # 녹음이 끝난 시각 기준(마무리는 뒤에서 늦게 돌 수 있음 — 지금 시각을 쓰면 길이가 늘어남)
+            wall = max(0.0, ended_at - (audio_started or ended_at))
+            measured = duration_of(ref_path) if ref_path else None
+            seconds = measured if measured is not None else wall
+
+            # 합친 파일이 하나면 기존 Segment 그대로, 여러 개면 목록 중 첫 번째로.
+            # 하나도 못 합쳤으면 따로 올릴 원본 중 첫 번째(화면)가 대표입니다.
+            extra = fallback.ordered
+            primary_final = ref_path if ref_path else (
+                extra[0] if extra else out_dir / f"{stem}.{container}")
+            log.info("세그먼트 %d 완료: %s (%.1f분)%s", index, primary_final.name, seconds / 60,
+                     f" + {len(final_paths) - 1}개 추가 파일" if len(final_paths) > 1 else "")
+            if extra:
+                log.warning("세그먼트 %d: 합치지 못해 원본 %d개를 따로 올립니다: %s", index, len(extra),
+                            ", ".join(p.name for p in extra))
+            return Segment(index, primary_final, now, seconds,
+                           [t.name for t in audio_results], wav_copies,
+                           broken=broken, extra_files=extra)
+
+        return self._finish_or_defer(index, _finish, result)

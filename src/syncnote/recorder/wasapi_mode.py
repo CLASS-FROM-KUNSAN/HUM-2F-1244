@@ -106,15 +106,33 @@ def _note(name: str, what: str) -> None:
         before = _status.get(name)
         _status[name] = what
     if before != what:
-        try:
-            fx = describe_effects(name)
-        except Exception:  # noqa: BLE001 — 조사 실패는 로그만 빠짐
-            fx = ""
-        fx = f" [{fx}]" if fx else ""
-        if what == "raw":
-            log.info("마이크 '%s': 장치 처리 끔(RAW)%s", name, fx)
-        else:
-            log.warning("마이크 '%s': RAW 모드를 못 써 장치 처리를 그대로 녹음합니다 — %s%s", name, what, fx)
+        _log_mode(name, what)
+
+
+def _log_mode(name: str, what: str) -> None:
+    """RAW 를 켰는지/못 켰는지를 장치 처리 유무에 맞는 말로 적습니다.
+
+    RAW 를 못 써도 **장치 처리(APO)가 없는 마이크**(USB 미니 마이크 등 Windows 기본 드라이버)는
+    받은 그대로 녹음되므로 차이가 없습니다. 예전에는 그때도 '장치 처리를 그대로 녹음합니다' 라고
+    WARNING 을 남겨, 없는 처리를 있는 것처럼 알렸습니다.
+    """
+    try:
+        info = endpoint_effects(name)
+    except Exception:  # noqa: BLE001 — 조사 실패는 '모름' 으로
+        info = None
+    fx = describe_effects_from(info)
+    fx_s = f" [{fx}]" if fx else ""
+    if what == "raw":
+        log.info("마이크 '%s': 장치 처리 끔(RAW)%s", name, fx_s)
+    elif info is not None and not info["effects"]:
+        log.info("마이크 '%s': 장치 처리가 없는 마이크라 RAW 없이도 받은 그대로 녹음합니다 — %s",
+                 name, what)
+    elif info is not None:
+        log.warning("마이크 '%s': RAW 모드를 못 써 장치 처리 %d개를 그대로 녹음합니다 — %s%s",
+                    name, len(info["effects"]), what, fx_s)
+    else:
+        log.warning("마이크 '%s': RAW 모드를 못 씁니다(장치 처리 유무는 못 읽음 — 있으면 그대로 "
+                    "녹음됨) — %s", name, what)
 
 
 def set_raw(enabled: bool) -> bool:
@@ -229,7 +247,11 @@ def endpoint_effects(name: str) -> dict | None:
 
 def describe_effects(name: str) -> str:
     """사람이 읽을 한 줄. 정보를 못 읽으면 ""."""
-    info = endpoint_effects(name)
+    return describe_effects_from(endpoint_effects(name))
+
+
+def describe_effects_from(info: dict | None) -> str:
+    """endpoint_effects() 결과를 사람이 읽을 한 줄로. None 이면 ""."""
     if info is None:
         return ""
     if not info["effects"]:

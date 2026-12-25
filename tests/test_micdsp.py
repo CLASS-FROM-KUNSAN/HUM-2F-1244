@@ -206,6 +206,42 @@ def test_effect_report_is_empty_off_windows(monkeypatch):
     assert W.describe_effects("마이크") == ""
 
 
+@pytest.mark.parametrize("info, level, words", [
+    # USB 미니 마이크처럼 장치 처리가 없으면 RAW 를 못 써도 차이 없음 → 경고 아님
+    ({"effects": [], "raw_supported": False, "sysfx_disabled": False}, "INFO", "장치 처리가 없는"),
+    ({"effects": [("MFX", "CRtkRecMFX2"), ("EFX", "CRtkRecEFX2")], "raw_supported": False,
+      "sysfx_disabled": False}, "WARNING", "장치 처리 2개를 그대로"),
+    (None, "WARNING", "유무는 못 읽음"),
+])
+def test_raw_unsupported_message_matches_whether_the_device_processes(monkeypatch, caplog,
+                                                                       info, level, words):
+    import logging
+
+    from syncnote.recorder import wasapi_mode as W
+
+    monkeypatch.setattr(W, "endpoint_effects", lambda name: info)
+    monkeypatch.setattr(W, "_status", {})
+    with caplog.at_level(logging.INFO, logger=W.log.name):
+        W._note("마이크(USB PnP Sound Device)", "기본(장치가 RAW 미지원, 0x88890027)")
+    rec = [r for r in caplog.records if "USB PnP" in r.getMessage()]
+    assert len(rec) == 1 and rec[0].levelname == level and words in rec[0].getMessage()
+
+
+def test_raw_on_is_info_with_the_effects_listed(monkeypatch, caplog):
+    import logging
+
+    from syncnote.recorder import wasapi_mode as W
+
+    monkeypatch.setattr(W, "endpoint_effects", lambda name: {
+        "effects": [("SFX", "CRtkRecSFX")], "raw_supported": True, "sysfx_disabled": False})
+    monkeypatch.setattr(W, "_status", {})
+    with caplog.at_level(logging.INFO, logger=W.log.name):
+        W._note("마이크 배열", "raw")
+        W._note("마이크 배열", "raw")                         # 같은 상태는 다시 안 적음
+    rec = [r for r in caplog.records if "마이크 배열" in r.getMessage()]
+    assert len(rec) == 1 and rec[0].levelname == "INFO" and "CRtkRecSFX" in rec[0].getMessage()
+
+
 def test_refbuffer_aligns_by_time_and_fills_missing_with_zeros():
     rb = M.RefBuffer(SR, keep_sec=1.0)
     rb.push(np.arange(SR, dtype=np.float32), t_end=101.0)                    # 샘플 0 = 100.0초
