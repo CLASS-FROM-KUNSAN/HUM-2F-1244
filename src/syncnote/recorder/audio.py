@@ -144,6 +144,7 @@ class AudioTrack(threading.Thread):
         prefer_dshow: bool = False,
         dsp=None,
         ref_out=None,
+        dsp_factory=None,
     ) -> None:
         super().__init__(name=f"audio-{name}", daemon=True)
         # 주의: 이 필드 이름을 `_stop` 으로 바꾸지 마세요.
@@ -174,11 +175,44 @@ class AudioTrack(threading.Thread):
         self.dsp = dsp
         # 시스템 소리를 에코 제거 기준으로 넘기는 통로(micdsp.RefBuffer) — 시스템 트랙만
         self.ref_out = ref_out
+        # 파일을 바꿀 때(rotate) 새 처리본용 MicDSP 를 만드는 함수. 처리기는 흐름 중간에 flush 하면
+        # 끝난 상태가 되므로, 파일마다 새로 만듭니다(조각마다 새로 열던 예전과 같은 처리).
+        self.dsp_factory = dsp_factory
         self._stop_event = threading.Event()
         self.result = TrackResult(name=name, path=self.out_path, samplerate=self.samplerate)
+        # 장치는 열어 둔 채 파일만 바꾸기(세그먼트 경계). 요청은 다른 스레드에서, 바꾸기는 녹음
+        # 스레드가 블록 사이에서 — 그래서 샘플이 하나도 빠지지 않습니다.
+        self._rotate_lock = threading.Lock()
+        self._rotate_req: Path | None = None
+        self._rotate_done = threading.Event()
+        self._rotated: TrackResult | None = None
+        # 녹음기(ResilientRecorder)의 전환 기록은 장치를 연 뒤 계속 쌓입니다 — 파일마다 그 파일
+        # 동안의 몫만 적으려고 바꾼 시점의 값을 기억합니다.
+        self._ev_base = 0
+        self._fill_base = 0.0
+        self._switch_base = 0.0
 
     def stop(self) -> None:
         self._stop_event.set()
+
+    def rotate(self, new_path: Path, timeout: float = 10.0) -> TrackResult | None:
+        """장치를 닫지 않고 지금 파일을 마무리한 뒤 new_path 로 이어서 씁니다.
+
+        돌려주는 것은 마무리한 파일의 결과입니다. 못 바꿨으면(이미 끝난 트랙·시간 초과) None —
+        그때 세션은 예전처럼 닫고 새로 엽니다. 세그먼트마다 장치를 다시 열면 1~2초씩 빕니다."""
+        if not self.is_alive() or self._stop_event.is_set() or getattr(self, "_rr", None) is None:
+            return None
+        with self._rotate_lock:
+            self._rotated = None
+            self._rotate_done.clear()
+            self._rotate_req = Path(new_path)
+        if not self._rotate_done.wait(timeout):
+            with self._rotate_lock:
+                if self._rotate_req is not None:       # 아직 안 집어 감 — 거둬들임
+                    self._rotate_req = None
+                    return None
+            self._rotate_done.wait(timeout)            # 바꾸는 중 — 끝나길 조금 더 기다림
+        return self._rotated
 
     # -- 마이크 소리 처리본(micdsp) ---------------------------------------
     # 처리는 '덤' 입니다. 무엇이 실패하든 원본 녹음은 계속하고, 처리본만 버립니다(합칠 때 원본을 씀).
@@ -310,6 +344,13 @@ class AudioTrack(threading.Thread):
                 dsp_wav = self._open_dsp_wav()
 
                 while not self._stop_event.is_set():
+                    if self._rotate_req is not None:
+                        # 세그먼트 경계: 장치는 그대로, 블록 사이에서 파일만 바꿈(샘플 손실 0)
+                        wav, dsp_wav = self._swap_file(wav, dsp_wav)
+                        silent_for, warned = 0.0, False   # 무음 이어 세기는 세션이 함(_quiet_carry)
+                        next_fsync_at = time.time() + _FSYNC_INTERVAL_SEC
+                        if wav is None:
+                            break
                     data = rec.record(numframes=BLOCK_FRAMES)
                     if data is None or len(data) == 0:
                         continue
@@ -369,79 +410,131 @@ class AudioTrack(threading.Thread):
             self.result.error = str(exc) or type(exc).__name__
             log.exception("[%s] 녹음 중 오류", self.track_name)
         finally:
-            rr = getattr(self, "_rr", None)
-            if rr is not None:
-                self.result.events = list(rr.events)
-                self.result.filled_sec = float(rr.filled_sec)
-                # 녹음을 **처음 열 때** 채운 무음은 전환이 아니다. ffmpeg 는 연 뒤 첫 소리까지
-                # ~0.5초 걸려 어느 녹음에나 생기므로, 그것까지 세면 정상 녹화마다 '끊김'
-                # 경고가 나고 incident 이슈가 쌓인다(공개 저장소에 79건, 전체의 37%).
-                switched = getattr(rr, "switch_fill_sec", rr.filled_sec)
-                if switched > 0 or len(rr.events) > 1:
-                    log.warning("[%s] 녹음 중 방법을 바꿨습니다(끊긴 %.2f초는 무음으로 채워 시간을 "
-                                "맞춤): %s", self.track_name, switched, " → ".join(rr.events))
-            try:
-                wav.close()
-            except Exception:
-                pass
-            self._close_dsp_wav(dsp_wav)
-            # 전원손실에도 완성된 조각이 디스크에 남게 강제 플러시(핫루프가 아니라 조각 닫을 때
-            # 1회). r+b 로 열어 쓰기권한 핸들을 얻어야 Windows FlushFileBuffers 가 실제로 동작한다
-            # (내용은 바꾸지 않음). journal/state 는 이미 _atomic_write 로 fsync 됨.
-            try:
-                with open(self.out_path, "r+b") as _fh:  # noqa: PTH123 — fsync 용 fd 필요
-                    os.fsync(_fh.fileno())
-            except OSError:
-                pass
-            self.result.silent = self.result.peak < self.silence_peak
-            log.info(
-                "[%s] 녹음 종료: %.1f초, 최대레벨 %.3f%s",
-                self.track_name, self.result.seconds, self.result.peak,
-                "  ** 전 구간 무음 **" if self.result.silent else "",
+            self._finish_file(wav, dsp_wav)
+            with self._rotate_lock:            # 끝나는 중에 온 바꾸기 요청은 '못 바꿈' 으로 답함
+                if self._rotate_req is not None:
+                    self._rotate_req, self._rotated = None, None
+                    self._rotate_done.set()
+
+    def _swap_file(self, wav, dsp_wav):
+        """녹음 스레드에서만 부릅니다. 지금 파일을 마무리하고 요청받은 새 파일을 엽니다.
+
+        새 파일을 못 만들면 (None, None) — 트랙은 끝나고(오류는 새 결과에), 세션은 이 트랙이 죽은 것을
+        보고 다음 세그먼트에서 닫고 새로 엽니다. 마무리한 결과는 그래도 요청한 쪽에 넘깁니다."""
+        with self._rotate_lock:
+            new_path, self._rotate_req = self._rotate_req, None
+        if new_path is None:
+            return wav, dsp_wav
+        try:
+            self._finish_file(wav, dsp_wav)
+            old = self.result
+            rr = self._rr
+            self._ev_base = len(list(rr.events))
+            self._fill_base = float(rr.filled_sec)
+            self._switch_base = float(getattr(rr, "switch_fill_sec", rr.filled_sec))
+            self.out_path = new_path
+            self.result = TrackResult(name=self.track_name, path=new_path,
+                                      samplerate=self.samplerate, started_at=time.time())
+            self._rotated = old
+        finally:
+            self._rotate_done.set()
+        try:
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+            wav = wave.open(str(new_path), "wb")  # noqa: SIM115 — run() 의 finally 가 닫음
+            wav.setnchannels(self.channels)
+            wav.setsampwidth(2)
+            wav.setframerate(self.samplerate)
+        except OSError as exc:
+            self.result.error = f"WAV 파일 생성 실패: {exc}"
+            log.error("[%s] %s", self.track_name, self.result.error)
+            self._stop_event.set()
+            return None, None
+        # 처리기는 흐름 중간에 flush 하면 끝난 상태 — 파일마다 새로(조각마다 새로 열던 예전과 같음)
+        self.dsp = self.dsp_factory() if self.dsp_factory is not None else None
+        dsp_wav = self._open_dsp_wav()
+        log.info("[%s] 장치는 그대로 두고 다음 파일로 이어서 녹음: %s", self.track_name, new_path.name)
+        return wav, dsp_wav
+
+    def _finish_file(self, wav, dsp_wav) -> None:  # noqa: C901 - 끝낼 때 알릴 것이 많습니다
+        """지금 파일을 닫고 결과를 마무리합니다(녹음 끝, 또는 rotate 로 다음 파일로 넘어갈 때)."""
+        rr = getattr(self, "_rr", None)
+        if rr is not None:
+            # 녹음기의 기록은 장치를 연 뒤로 쌓인 것 — 파일을 바꿨으면 이 파일 동안의 몫만.
+            # (바꾼 시점에 쓰던 방법 하나는 앞에 남겨 '전환이 있었나(2개 이상)' 를 그대로 봄)
+            events = list(rr.events)
+            self.result.events = events[max(0, self._ev_base - 1):]
+            self.result.filled_sec = float(rr.filled_sec) - self._fill_base
+            # 녹음을 **처음 열 때** 채운 무음은 전환이 아니다. ffmpeg 는 연 뒤 첫 소리까지
+            # ~0.5초 걸려 어느 녹음에나 생기므로, 그것까지 세면 정상 녹화마다 '끊김'
+            # 경고가 나고 incident 이슈가 쌓인다(공개 저장소에 79건, 전체의 37%).
+            switched = float(getattr(rr, "switch_fill_sec", rr.filled_sec)) - self._switch_base
+            if switched > 1e-9 or len(self.result.events) > 1:
+                log.warning("[%s] 녹음 중 방법을 바꿨습니다(끊긴 %.2f초는 무음으로 채워 시간을 "
+                            "맞춤): %s", self.track_name, switched, " → ".join(self.result.events))
+        if wav is None:
+            return              # 파일을 못 만들었음(오류는 이미 적음) — 무음 판정할 것이 없음
+        try:
+            wav.close()
+        except Exception:
+            pass
+        self._close_dsp_wav(dsp_wav)
+        # 전원손실에도 완성된 조각이 디스크에 남게 강제 플러시(핫루프가 아니라 조각 닫을 때
+        # 1회). r+b 로 열어 쓰기권한 핸들을 얻어야 Windows FlushFileBuffers 가 실제로 동작한다
+        # (내용은 바꾸지 않음). journal/state 는 이미 _atomic_write 로 fsync 됨.
+        try:
+            with open(self.out_path, "r+b") as _fh:  # noqa: PTH123 — fsync 용 fd 필요
+                os.fsync(_fh.fileno())
+        except OSError:
+            pass
+        self.result.silent = self.result.peak < self.silence_peak
+        log.info(
+            "[%s] 녹음 종료: %.1f초, 최대레벨 %.3f%s",
+            self.track_name, self.result.seconds, self.result.peak,
+            "  ** 전 구간 무음 **" if self.result.silent else "",
+        )
+        if self.result.silent:
+            # 시스템 소리(WASAPI 루프백)가 전 구간 0 인 것은 **재생 중인 것이 없으면
+            # 정상**이다 — 아래 주석이 이미 그렇게 적어 두었는데, 그 판단을 ERROR 에만
+            # 적용하고 이 경고에는 적용하지 않았다. 그래서 아무것도 틀지 않은 수업마다
+            # error 급 incident 가 올라가 공개 저장소에 14건이 쌓였고(전부 [system]),
+            # 같은 시기 마이크는 최대레벨 0.115 로 멀쩡했다. 진짜 문제를 덮는다.
+            #
+            # 잘못된 장치를 잡아 무음인 경우와 레벨만으로 구분할 수 없는 것은 마이크와
+            # 같다. 그래서 장치 힌트는 그대로 남기되, 시스템 트랙은 INFO 로만 적는다
+            # (INFO 는 incident 로 올라가지 않는다 — incidents.py 의 수집 기준).
+            say = log.info if self.track_name == "system" else log.warning
+            say(
+                "[%s] 전 구간 무음입니다. 잡은 장치는 '%s' 였습니다. "
+                "이게 의도한 장치가 아니면 config.toml 의 %s_device 에 "
+                "이름 일부를 적으세요(python -m syncnote devices 로 확인).",
+                self.track_name, self.device_label, self.track_name,
             )
-            if self.result.silent:
-                # 시스템 소리(WASAPI 루프백)가 전 구간 0 인 것은 **재생 중인 것이 없으면
-                # 정상**이다 — 아래 주석이 이미 그렇게 적어 두었는데, 그 판단을 ERROR 에만
-                # 적용하고 이 경고에는 적용하지 않았다. 그래서 아무것도 틀지 않은 수업마다
-                # error 급 incident 가 올라가 공개 저장소에 14건이 쌓였고(전부 [system]),
-                # 같은 시기 마이크는 최대레벨 0.115 로 멀쩡했다. 진짜 문제를 덮는다.
-                #
-                # 잘못된 장치를 잡아 무음인 경우와 레벨만으로 구분할 수 없는 것은 마이크와
-                # 같다. 그래서 장치 힌트는 그대로 남기되, 시스템 트랙은 INFO 로만 적는다
-                # (INFO 는 incident 로 올라가지 않는다 — incidents.py 의 수집 기준).
-                say = log.info if self.track_name == "system" else log.warning
-                say(
-                    "[%s] 전 구간 무음입니다. 잡은 장치는 '%s' 였습니다. "
-                    "이게 의도한 장치가 아니면 config.toml 의 %s_device 에 "
-                    "이름 일부를 적으세요(python -m syncnote devices 로 확인).",
-                    self.track_name, self.device_label, self.track_name,
+            # '조용했다' 와 '아무것도 안 왔다' 는 다른 고장입니다.
+            #
+            # 진짜 마이크는 조용한 방에서도 정확히 0 을 주지 않습니다.
+            # ADC 의 열잡음 때문에 최소한 ±1 LSB 는 흔들립니다. 61초
+            # 내내 한 바이트도 0 이 아닌 게 없다면 그건 조용한 게
+            # 아니라 **신호 경로가 아예 없는** 것입니다. 가상 장치,
+            # 음소거, 또는 앱에 마이크 권한이 없는 경우입니다.
+            #
+            # 시스템 소리는 반대입니다. WASAPI 루프백은 재생 중인
+            # 것이 없으면 정확히 0 을 주는 게 정상입니다. 그래서
+            # 마이크일 때만 이 말을 합니다.
+            #
+            # 2026-11-13 실기 녹음 파일에서 두 트랙 모두 11.8MB 에
+            # 0 아닌 바이트가 하나도 없었습니다. 시스템은 새벽이라
+            # 정상이고, 마이크는 '마이크 배열 (Audio Share)' 라는
+            # 가상 장치가 잡힌 것이었습니다. 레벨만 봐서는 둘을
+            # 구분할 수 없었습니다.
+            if self.result.peak == 0.0 and self.track_name == "mic":
+                log.error(
+                    "[mic] 레벨이 정확히 0 입니다. 조용한 것이 아니라 "
+                    "신호가 아예 안 들어왔습니다 — 진짜 마이크라면 "
+                    "조용한 방에서도 미세한 잡음은 잡힙니다. "
+                    "'%s' 가 가상 장치이거나, 음소거이거나, 마이크 "
+                    "권한이 없습니다(설정 > 개인 정보 > 마이크).",
+                    self.device_label,
                 )
-                # '조용했다' 와 '아무것도 안 왔다' 는 다른 고장입니다.
-                #
-                # 진짜 마이크는 조용한 방에서도 정확히 0 을 주지 않습니다.
-                # ADC 의 열잡음 때문에 최소한 ±1 LSB 는 흔들립니다. 61초
-                # 내내 한 바이트도 0 이 아닌 게 없다면 그건 조용한 게
-                # 아니라 **신호 경로가 아예 없는** 것입니다. 가상 장치,
-                # 음소거, 또는 앱에 마이크 권한이 없는 경우입니다.
-                #
-                # 시스템 소리는 반대입니다. WASAPI 루프백은 재생 중인
-                # 것이 없으면 정확히 0 을 주는 게 정상입니다. 그래서
-                # 마이크일 때만 이 말을 합니다.
-                #
-                # 2026-11-13 실기 녹음 파일에서 두 트랙 모두 11.8MB 에
-                # 0 아닌 바이트가 하나도 없었습니다. 시스템은 새벽이라
-                # 정상이고, 마이크는 '마이크 배열 (Audio Share)' 라는
-                # 가상 장치가 잡힌 것이었습니다. 레벨만 봐서는 둘을
-                # 구분할 수 없었습니다.
-                if self.result.peak == 0.0 and self.track_name == "mic":
-                    log.error(
-                        "[mic] 레벨이 정확히 0 입니다. 조용한 것이 아니라 "
-                        "신호가 아예 안 들어왔습니다 — 진짜 마이크라면 "
-                        "조용한 방에서도 미세한 잡음은 잡힙니다. "
-                        "'%s' 가 가상 장치이거나, 음소거이거나, 마이크 "
-                        "권한이 없습니다(설정 > 개인 정보 > 마이크).",
-                        self.device_label,
-                    )
 
 
 @dataclass
@@ -530,6 +623,8 @@ class AudioRecorder:
                               if name in GAIN_TRACKS and hasattr(self.vad_detector, "fork")
                               else None),
                 dsp=self._make_dsp(ref) if name == "mic" else None,
+                dsp_factory=((lambda ref=ref: self._make_dsp(ref))
+                             if name == "mic" and self.mic_dsp is not None else None),
                 ref_out=ref if name == "system" else None,
                 prefer_dshow=(name == "mic" and self.backend == "dshow"),
             )
@@ -557,6 +652,24 @@ class AudioRecorder:
         for track in self.tracks:
             track.join(timeout=timeout)
         return [t.result for t in self.tracks]
+
+    def rotate(self, out_dir: Path, stem: str, timeout: float = 10.0) -> list[TrackResult] | None:
+        """장치는 그대로 두고 모든 트랙을 `<out_dir>/<stem>.<트랙>.wav` 로 넘깁니다(세그먼트 경계).
+
+        돌려주는 것은 방금 끝난 파일들의 결과(stop() 과 같은 꼴). 트랙이 하나라도 이미 멈췄으면
+        아무것도 바꾸지 않고 None — 세션이 예전처럼 stop() 하고 새로 엽니다. 도중에 한 트랙만
+        못 넘기면(드묾) 그 트랙은 멈춰 결과를 받고, 다음 세그먼트에서 세션이 새로 엽니다."""
+        if not self.tracks or any(not t.is_alive() for t in self.tracks):
+            return None
+        olds: list[TrackResult] = []
+        for t in self.tracks:
+            old = t.rotate(Path(out_dir) / f"{stem}.{t.track_name}.wav", timeout)
+            if old is None:
+                t.stop()
+                t.join(timeout=timeout)
+                old = t.result
+            olds.append(old)
+        return olds
 
     @property
     def results(self) -> list[TrackResult]:
