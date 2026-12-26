@@ -37,7 +37,7 @@ log = get_logger("admin_server")
 STATIC = Path(__file__).with_name("static")
 _CSS, _JS = "text/css; charset=utf-8", "text/javascript; charset=utf-8"
 _HTML, _TEXT, _JSON = "text/html; charset=utf-8", "text/plain; charset=utf-8", "application/json; charset=utf-8"
-STATIC_FILES = {"tokens.css": _CSS, "ui.css": _CSS, "net.js": _JS, "gate.js": _JS, "common.js": _JS, "home.js": _JS,
+STATIC_FILES = {"tokens.css": _CSS, "ui.css": _CSS, "theme.js": _JS, "net.js": _JS, "gate.js": _JS, "common.js": _JS, "home.js": _JS,
                 "alfred.js": _JS, "timetable.js": _JS}
 APPS = {"/alfred": "alfred.html", "/timetable": "timetable.html"}
 MAX_BODY = 4096

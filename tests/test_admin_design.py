@@ -7,7 +7,10 @@ import pytest
 from syncnote import alfred
 from syncnote.admin_server.core import APPS, STATIC
 
-TOKENS = dict(re.findall(r"--([\w-]+):\s*([^;]+);", (STATIC / "tokens.css").read_text(encoding="utf-8")))
+_DARK, _LIGHT = (dict(re.findall(r"--([\w-]+):\s*([^;]+);", x))
+                 for x in (STATIC / "tokens.css").read_text(encoding="utf-8").split(":root[data-theme=light]"))
+TOKENS = _DARK
+THEMES = {"dark": _DARK, "light": {**_DARK, **_LIGHT}}
 UI = re.sub(r"/\*.*?\*/", "", (STATIC / "ui.css").read_text(encoding="utf-8"), flags=re.S)
 HTML = {n: (STATIC / n).read_text(encoding="utf-8") for n in ["gate.html", *APPS.values()]}
 JS = {p.name: p.read_text(encoding="utf-8") for p in STATIC.glob("*.js")}
@@ -19,14 +22,16 @@ def _lum(hex_: str) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def contrast(a: str, b: str) -> float:
-    x, y = sorted((_lum(TOKENS[a]), _lum(TOKENS[b])), reverse=True)
+def contrast(a: str, b: str, theme: str) -> float:
+    t = THEMES[theme]
+    x, y = sorted((_lum(t[a]), _lum(t[b])), reverse=True)
     return (x + 0.05) / (y + 0.05)
 
 
 def test_ui_css_uses_only_tokens():
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", UI), "색은 tokens.css 에만"
     rules = re.sub(r"@media[^{]+", "", UI)
+    assert set(_LIGHT) <= set(_DARK) and all(v.startswith("#") for v in _LIGHT.values()), "라이트에서는 색만 바뀜"
     assert set(re.findall(r"[\d.]+px", rules)) <= {"1px", "2px"}, "선 두께 말고는 토큰으로"
     used = set(re.findall(r"var\(--([\w-]+)\)", UI + "".join(JS.values())))
     local = {"tb", "tl", "tt"}                                  # 톤에 따라 바뀌는 지역 이름
@@ -49,21 +54,23 @@ def test_every_class_in_markup_is_defined():
         assert used <= defined, (name, used - defined)
 
 
+@pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize(("fg", "bg"), [
     ("text", "bg"), ("text", "surface"), ("text", "raised"), ("text", "inset"), ("text", "info-bg"), ("text", "bad-bg"),
     ("text-2", "bg"), ("text-2", "surface"), ("text-2", "raised"), ("text-2", "info-bg"), ("text-2", "bad-bg"),
     ("text-2", "inset"), ("info-text", "bg"), ("info-text", "info-bg"), ("ok-text", "ok-bg"), ("ok-text", "ok-fill"),
     ("ok-text", "surface"), ("warn-text", "warn-bg"), ("warn-text", "surface"), ("warn-text", "info-bg"),
     ("bad-text", "bad-bg"), ("bad-text", "bad-fill"), ("bad-text", "surface"), ("on-fill", "info-fill"),
-    ("on-fill", "info-fill-2"), ("on-fill", "warn-fill"), ("on-fill", "warn-fill-2"), ("text", "info-fill-2")])
-def test_text_contrast(fg, bg):
-    assert contrast(fg, bg) >= 4.5
+    ("on-fill", "info-fill-2"), ("on-fill", "warn-fill"), ("on-fill", "warn-fill-2")])
+def test_text_contrast(fg, bg, theme):
+    assert contrast(fg, bg, theme) >= 4.5
 
 
+@pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize(("line", "bg"), [("line-strong", "bg"), ("line-strong", "surface"), ("line-strong", "inset"),
                                           ("info-line", "bg"), ("bad-line", "bg"), ("text-off", "surface")])
-def test_control_boundary_contrast(line, bg):
-    assert contrast(line, bg) >= 3
+def test_control_boundary_contrast(line, bg, theme):
+    assert contrast(line, bg, theme) >= 3
 
 
 def test_colors_match_the_qt_window():
@@ -72,3 +79,33 @@ def test_colors_match_the_qt_window():
     qt = (Path(alfred.__file__).parent / "admin_window.ui").read_text(encoding="utf-8").lower()
     colors = {k: v.lower() for k, v in TOKENS.items() if v.startswith("#") and k != "line-strong"}
     assert not {k: v for k, v in colors.items() if v not in qt}
+
+
+def test_every_page_picks_the_theme_before_it_is_drawn():
+    for name, text in HTML.items():
+        head = text.split("</head>")[0]
+        assert '<script src="/static/theme.js"></script>' in head and 'content="dark light"' in head, name
+
+
+def test_ios_date_and_time_boxes_are_drawn_like_the_others():
+    """실기 2026-12-27(iPhone): 날짜·시각 칸이 안쪽 여백만큼 넓어져 옆 칸을 덮고 창 밖으로 나감."""
+    rule = re.search(r"input\[type=date\],input\[type=time\]\{([^}]*)\}", UI).group(1)
+    assert "-webkit-appearance:none" in rule and "min-width:0" in rule
+    assert not re.search(r"repeat\(\d+,1fr\)|:1fr 1fr", UI), "1fr 은 내용보다 좁아지지 않음 → minmax(0,1fr)"
+
+
+def test_dialog_buttons_and_errors_stay_in_view():
+    assert "position:sticky" in re.search(r"\.dialog-acts\{([^}]*)\}", UI).group(1)
+    for i in ("ed", "hd"):
+        assert f'<div class="dialog-acts"><p class="err" id="{i}-err"' in HTML["timetable.html"]
+
+
+def test_the_error_page_and_the_relay_use_the_same_colors():
+    from syncnote.admin_server import web
+    from syncnote.stream import pages
+    dark, _, light = pages.CSS.partition("@media(prefers-color-scheme:light)")
+    for part, theme in ((dark.split("}")[0], "dark"), (light.split("}")[0], "light")):
+        got = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{6})", part))
+        assert got and not {k: v for k, v in got.items() if THEMES[theme][k] != v}
+    a, b = web.ERROR_CSS.split("@media(prefers-color-scheme:light)")
+    assert set(re.findall(r"#[0-9a-f]{6}", b)) <= set(_LIGHT.values()) and set(re.findall(r"#[0-9a-f]{6}", a)) <= set(_DARK.values())

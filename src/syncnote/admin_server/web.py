@@ -40,7 +40,9 @@ ERROR_CSS = ("*{box-sizing:border-box}body{margin:0;min-height:100vh;background:
              "h2{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;overflow-wrap:anywhere}"
              "small{display:block;margin-top:16px;font-size:13px;color:#9fb0ca}"
              "a{display:flex;align-items:center;justify-content:center;height:44px;border-radius:8px;background:#2563eb;color:#ffffff;"
-             "font-size:14px;font-weight:700;text-decoration:none}a:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}")
+             "font-size:14px;font-weight:700;text-decoration:none}a:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}"
+             "@media(prefers-color-scheme:light){body{background:#f4f6fb;color:#16203a}section{border-color:#d03a46;background:#fdebec}"
+             "small{color:#4a5a78}a:focus-visible{outline-color:#1d4ed8}}")
 CSP = ("default-src 'self'; style-src 'self' 'sha256-"
        + base64.b64encode(hashlib.sha256(ERROR_CSS.encode("utf-8")).digest()).decode("ascii")
        + "'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -122,7 +124,7 @@ def error_page(status: int, body: dict) -> bytes:
     again = "홈으로" if status in (400, 404, 405, 413, 414) else "다시 확인"
     return ('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" '
             'content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            '<meta name="color-scheme" content="dark">'
+            '<meta name="color-scheme" content="dark light">'
             + (f'<meta http-equiv="refresh" content="{AGAIN_SEC}">' if wait else "")
             + f'<title>{esc("title")} · sync-note</title><style>{ERROR_CSS}</style></head><body><main>'
               f'<h1>sync-note 관리 서버</h1><section role="alert"><h2>{esc("title")}</h2><p>{esc("message")}</p>'

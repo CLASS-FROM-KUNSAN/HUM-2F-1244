@@ -1,6 +1,6 @@
 /* GET /api/alfred?since=N[&poll] · POST /api/alfred/run {action,opts} · POST /api/alfred/stop */
 "use strict";
-let S=null,seq=0,timer=0,lost=false;
+let S=null,seq=0,timer=0,lost=false,turn=0;
 const WHAT={login:"서버 PC에서 로그인 창을 열고 세션을 새로 저장합니다.",secret:"카메라 세션을 GitHub 시크릿으로 보냅니다.",
   cloud:"클라우드에서 녹화하고 결과를 릴리스에 올립니다.",upload:"쌓인 녹화 조각을 릴리스에 올립니다."};
 const btn=a=>$(`[data-act=${a}]`);
@@ -46,7 +46,8 @@ document.querySelectorAll(".step-head").forEach((h,i)=>h.addEventListener("click
 setInterval(()=>{if(S&&S.running)draw()},1000);
 async function load(poll){
   clearTimeout(timer);
-  const r=await call(`/api/alfred?since=${seq}${poll?"&poll":""}`);
+  const my=++turn,r=await call(`/api/alfred?since=${seq}${poll?"&poll":""}`);
+  if(my!==turn)return;                    // 겹쳐 읽으면 로그가 두 번 붙고 반복 읽기가 계속 늘어남
   if(r.ok){
     if(poll&&r.data.seq<seq){seq=0;$("#log").textContent="";return load(false)}   // 서버가 다시 켜짐
     S=r.data;shownAt=Date.now();showApproval(S.approved);if(lost){lost=false;msg("")}

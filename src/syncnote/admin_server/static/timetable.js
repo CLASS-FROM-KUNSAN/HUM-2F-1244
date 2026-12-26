@@ -4,7 +4,9 @@ const D=["mon","tue","wed","thu","fri","sat","sun"],K="월화수목금토일",PX
 let T=null,saved="",editing=-1;
 const mins=t=>{const [h,m]=t.split(":");return h*60+ +m};
 const snap=()=>JSON.stringify([T.courses,T.holidays]);
-const dirty=()=>T&&snap()!==saved;
+/* 항목 순서만 다른 것은 고친 것이 아님(창에서 확인만 누른 경우) */
+const same=x=>JSON.stringify(x.map(rows=>rows.map(r=>Object.entries(r).sort((a,b)=>a[0]<b[0]?-1:1))));
+const dirty=()=>T&&same([T.courses,T.holidays])!==same(JSON.parse(saved));
 net.hold=()=>!!dirty();          // 고친 것이 있으면 접속이 끝나도 화면을 떠나지 않음
 function clashes(){
   const out=[];
@@ -25,6 +27,7 @@ function draw(){
   const cl=clashes(),bad=new Set(cl.flatMap(x=>[x.d+T.courses.indexOf(x.a),x.d+T.courses.indexOf(x.b)]));
   $("#clash").hidden=!cl.length;
   $("#clash").firstElementChild.textContent=cl.length?"시간이 겹치는 수업: "+cl.slice(0,3).map(x=>`${K[x.i]}요일 ${x.a.name} · ${x.b.name}`).join(", ")+(cl.length>3?` 외 ${cl.length-3}건`:"")+". 녹화는 한 번에 하나만 됩니다.":"";
+  $("#empty").hidden=!!T.courses.length;$("#grid").hidden=!T.courses.length;
   const all=T.courses.flatMap(c=>[mins(c.start),mins(c.end)]),h0=Math.min(9,Math.floor(Math.min(...all,540)/60)),h1=Math.max(18,Math.ceil(Math.max(...all,1080)/60));
   const n=T.courses.some(c=>c.days.includes("sun"))?7:T.courses.some(c=>c.days.includes("sat"))?6:5,today=(new Date().getDay()+6)%7,H=(h1-h0)*60*PX+16;
   const g=$("#grid");g.style.gridTemplateColumns=`var(--axis) repeat(${n},minmax(0,1fr))`;
@@ -43,10 +46,10 @@ function draw(){
         b.style.cssText=`top:${(mins(c.start)-h0*60)*PX+8}px;height:${Math.max(24,(mins(c.end)-mins(c.start))*PX-2)}px;left:calc(${p.l/p.n*100}% + 2px);width:calc(${100/p.n}% - 4px);border-left-color:${c.color}`;
         b.addEventListener("click",()=>edit(k));col.append(b)});
       kids.push(col)}
-    if(list.length){const box=el("div","day"),h=el("h4","",K[i]+"요일");if(i===today){const tg=el("span","tag","오늘");tg.dataset.tone="info";h.append(tg)}box.append(h);days.push(box);list.forEach(c=>{const k=T.courses.indexOf(c),b=el("button","lesson"),x=el("span");b.type="button";b.style.borderLeftColor=c.color;
+    if(list.length){const box=el("div","day"),h=el("h3","",K[i]+"요일");if(i===today){const tg=el("span","tag","오늘");tg.dataset.tone="info";h.append(tg)}box.append(h);days.push(box);list.forEach(c=>{const k=T.courses.indexOf(c),b=el("button","lesson"),x=el("span");b.type="button";b.style.borderLeftColor=c.color;
       x.append(el("b","",c.name),el("small","",[c.room,c.professor].filter(Boolean).join(" · ")||"강의실 미정"));b.append(el("time","num",`${c.start}~${c.end}`),x);if(bad.has(D[i]+k)){const tg=el("span","tag","겹침");tg.dataset.tone="warn";b.append(tg)}b.addEventListener("click",()=>edit(k));box.append(b)})}
   }
-  g.replaceChildren(...kids);$("#days").replaceChildren(...(days.length?days:[el("p","sub","등록된 수업이 없습니다. 수업 추가로 시작하세요.")]));
+  g.replaceChildren(...kids);$("#days").replaceChildren(...days);
   const nx=T.upcoming.map(u=>{const li=el("li"),d=new Date(u.start),gg=el("div","",u.name);if(u.skipped!==null)gg.append(el("small","",`휴일이라 건너뜀${u.skipped?`: ${u.skipped}`:""}`));
     li.append(el("time","",`${d.getMonth()+1}/${d.getDate()}(${K[(d.getDay()+6)%7]}) ${u.start.slice(11,16)}~${u.end.slice(11,16)}`),gg);return li});
   $("#next").replaceChildren(...(nx.length?nx:[el("li","empty","예정된 녹화가 없습니다.")]));
@@ -60,6 +63,11 @@ function take(d){T=d;saved=snap();$("#server").textContent=d.server||$("#server"
 function lock(v){$("#add").disabled=$("#addhol").disabled=v}
 async function load(){const r=await call("/api/timetable");if(r.ok){msg("");take(r.data)}else{msg(failText(r),["다시 읽기",load]);status("읽지 못함","bad");lock(true)}}
 const say=(id,t)=>{$(id).textContent=t;$(id).hidden=!t};
+/* 창 열기. 폰에서는 첫 칸에 커서를 두지 않음(키보드가 올라와 창을 가림) */
+function show(id,first){document.querySelectorAll(id+" [aria-invalid]").forEach(x=>x.removeAttribute("aria-invalid"));$(id).scrollTop=0;$(id).showModal();if(matchMedia("(pointer:fine)").matches)$(first).focus()}
+function wrong(id,text,field){document.querySelectorAll(id+" [aria-invalid]").forEach(x=>x.removeAttribute("aria-invalid"));say(id+"-err",text);$(field).setAttribute("aria-invalid","true");$(field).focus()}
+/* Enter 로 끝내기(한글 조합을 끝내는 Enter 는 빼고) */
+for(const id of ["#ed","#hd"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.target.matches("input:not([type=checkbox]):not([type=radio])")){e.preventDefault();$(id+"-ok").click()}});
 function edit(i){
   editing=i;const c=i<0?{name:"",days:[],start:"09:00",end:"10:30",room:"",professor:"",course_id:"",language:"",color:T.palette[T.courses.length%T.palette.length]}:T.courses[i];
   $("#ed-h").textContent=i<0?"수업 추가":"수업 수정";$("#ed-del").hidden=i<0;say("#ed-err","");
@@ -67,23 +75,24 @@ function edit(i){
   for(const k in set)$("#c-"+k).value=c[set[k]];
   $("#c-days").replaceChildren(...D.map((d,k)=>{const l=el("label"),x=el("input");x.type="checkbox";x.value=d;x.checked=c.days.includes(d);x.setAttribute("aria-label",K[k]+"요일");l.append(x,el("span","",K[k]));return l}));
   const pal=T.palette.map(x=>x.toUpperCase()),cur=c.color.toUpperCase();if(!pal.includes(cur))pal.push(cur);
-  $("#c-color").replaceChildren(...pal.map((p,k)=>{const l=el("label"),x=el("input"),s=el("span");x.type="radio";x.name="color";x.value=p;x.checked=p===cur;x.setAttribute("aria-label",`색 ${k+1}`);s.style.background=p;l.append(x,s);return l}));
-  $("#ed").showModal();$("#c-name").focus();
+  $("#c-color").replaceChildren(...pal.map((p,k)=>{const l=el("label"),x=el("input"),s=el("span");x.type="radio";x.name="color";x.value=p===cur?c.color:p;x.checked=p===cur;x.setAttribute("aria-label",`색 ${k+1}`);s.style.background=p;l.append(x,s);return l}));
+  show("#ed","#c-name");
 }
 $("#ed-ok").addEventListener("click",()=>{
   const v=k=>$("#c-"+k).value.trim(),days=[...document.querySelectorAll("#c-days :checked")].map(x=>x.value);
   const bad=!v("name")?["수업명을 입력하세요.","#c-name"]:!days.length?["요일을 하나 이상 고르세요.","#c-days input"]:!v("start")||!v("end")?["시작과 종료 시각을 입력하세요.","#c-start"]:mins(v("end"))<=mins(v("start"))?["종료 시각이 시작보다 늦어야 합니다.","#c-end"]:null;
-  if(bad){say("#ed-err",bad[0]);$(bad[1]).focus();return}
+  if(bad){wrong("#ed",bad[0],bad[1]);return}
   const c={name:v("name"),days,start:v("start"),end:v("end"),professor:v("prof"),room:v("room"),color:$("#c-color :checked").value,language:v("lang"),course_id:v("id")};
   if(editing<0)T.courses.push(c);else T.courses[editing]=c;$("#ed").close();draw();
 });
 $("#ed-del").addEventListener("click",()=>{T.courses.splice(editing,1);$("#ed").close();draw()});
 $("#ed-no").addEventListener("click",()=>$("#ed").close());
 $("#add").addEventListener("click",()=>T&&edit(-1));
-$("#addhol").addEventListener("click",()=>{if(!T)return;$("#h-day").value="";$("#h-name").value="";say("#hd-err","");$("#hd").showModal()});
+$("#addhol").addEventListener("click",()=>{if(!T)return;const n=new Date();      // 오늘로 채움: iPhone 은 빈 칸에도 오늘을 보여 줘서 고른 것으로 보임
+  $("#h-day").value=[n.getFullYear(),n.getMonth()+1,n.getDate()].map(x=>String(x).padStart(2,"0")).join("-");$("#h-name").value="";say("#hd-err","");show("#hd","#h-day")});
 $("#hd-no").addEventListener("click",()=>$("#hd").close());
 $("#hd-ok").addEventListener("click",()=>{const day=$("#h-day").value;
-  if(!day)return say("#hd-err","날짜를 고르세요.");if(T.holidays.some(h=>h.day===day))return say("#hd-err","이미 등록된 날짜입니다.");
+  if(!day)return wrong("#hd","날짜를 고르세요.","#h-day");if(T.holidays.some(h=>h.day===day))return wrong("#hd","이미 등록된 날짜입니다.","#h-day");
   T.holidays.push({day,name:$("#h-name").value.trim()});T.holidays.sort((a,b)=>a.day<b.day?-1:1);$("#hd").close();draw()});
 $("#undo").addEventListener("click",()=>{[T.courses,T.holidays]=JSON.parse(saved);draw()});
 $("#dosave").addEventListener("click",async()=>{

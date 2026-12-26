@@ -1,4 +1,4 @@
-"""중계 페이지(게이트 · 듣기/보기). 바깥 자원을 하나도 부르지 않음. 색은 관리 서버 화면과 같음."""
+"""중계 페이지(게이트 · 듣기/보기). 바깥 자원을 하나도 부르지 않음. 색은 관리 서버 화면(static/tokens.css)과 같고, 라이트·다크는 기기 설정을 따름."""
 
 from __future__ import annotations
 
@@ -7,29 +7,34 @@ import hashlib
 import html
 
 CSS = """
+:root{color-scheme:dark light;--bg:#0e1524;--surface:#151e30;--inset:#0a101d;--line:#26324a;--line-strong:#5a6c8e;--text:#e6ebf5;--text-2:#9fb0ca;
+--info-text:#93c5fd;--info-line:#3b82f6;--info-fill:#2563eb;--bad-text:#fca5a5;--bad-line:#c2414b}
+@media(prefers-color-scheme:light){:root{--bg:#f4f6fb;--surface:#ffffff;--inset:#ffffff;--line:#d3dbe8;--line-strong:#7083a3;--text:#16203a;--text-2:#4a5a78;
+--info-text:#1d4ed8;--info-line:#2563eb;--bad-text:#b01e2b;--bad-line:#d03a46}}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 *{box-sizing:border-box}
-body{margin:0;background:#0e1524;color:#e6ebf5;font:16px/1.6 system-ui,"Malgun Gothic",sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 main{max-width:60rem;margin:0 auto;padding:24px 16px}
 main.narrow{max-width:26rem}
 h1{font-size:24px;line-height:1.3;margin:0 0 8px}
-p{margin:0 0 16px;color:#9fb0ca;font-size:14px}
+p{margin:0 0 16px;color:var(--text-2);font-size:14px}
 label{display:block;margin:0 0 4px;font-size:14px}
-input{width:100%;min-height:44px;margin:0 0 16px;padding:0 12px;font:inherit;color:inherit;background:#0a101d;border:1px solid #5a6c8e;border-radius:8px}
-button{min-height:44px;padding:0 16px;font:inherit;color:#d5deee;background:transparent;border:1px solid #5a6c8e;border-radius:8px;cursor:pointer}
-button.go{width:100%;color:#fff;font-weight:bold;background:#2563eb;border-color:#2563eb}
-:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-.bad{color:#fca5a5}
+input{width:100%;min-height:44px;margin:0 0 16px;padding:0 12px;font:inherit;color:inherit;background:var(--inset);border:1px solid var(--line-strong);border-radius:8px}
+button{min-height:44px;padding:0 16px;font:inherit;color:var(--text);background:transparent;border:1px solid var(--line-strong);border-radius:8px;cursor:pointer}
+button.go{width:100%;color:#fff;font-weight:bold;background:var(--info-fill);border-color:var(--info-fill)}
+:focus-visible{outline:2px solid var(--info-text);outline-offset:2px}
+.bad{color:var(--bad-text)}
 ol{list-style:none;margin:16px 0 0;padding:0}
-li{margin:0 0 8px;padding:12px 16px;background:#151e30;border:1px solid #26324a;border-radius:12px}
-li[aria-current]{border-color:#60a5fa}
+li{margin:0 0 8px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+li[aria-current]{border-color:var(--info-line)}
 li form,li>p{margin:12px 0 0}
 .n{display:inline-block;min-width:1.2em}
-.said{color:#9fb0ca;font-size:14px;overflow-wrap:anywhere}
+.said{color:var(--text-2);font-size:14px;overflow-wrap:anywhere}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.alarm{margin:0 0 16px;padding:12px 16px;border:1px solid #c2414b;border-radius:12px}
+.alarm{margin:0 0 16px;padding:12px 16px;border:1px solid var(--bad-line);border-radius:12px}
 .top{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 audio{width:100%;margin:0 0 16px}
-img{display:block;width:100%;min-height:8rem;background:#0a101d;border:1px solid #26324a;border-radius:12px}
+img{display:block;width:100%;min-height:8rem;background:var(--inset);border:1px solid var(--line);border-radius:12px}
 """
 
 JS = """

@@ -4,7 +4,7 @@
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const q=s=>document.querySelector(s),DAY="일월화수목금토",FEW=5;
 const p2=n=>String(n).padStart(2,"0"),stamp=t=>{const d=new Date(t*1000);return `${d.getMonth()+1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
-let all=false,last=null,readAt=0;
+let all=false,last=null,readAt=0,turn=0;
 /* 읽기·동작 실패. 예전 내용이 남아 있으면 언제 것인지 같이 알림 */
 function trouble(r,old){const n=q("#home-fail");n.hidden=!r;if(r)n.firstElementChild.textContent=net.say(r)+(old?` 아래는 ${stamp(readAt)}에 읽은 내용입니다.`:"")}
 function state(id,text,tone){const e=q(id);e.textContent=text;if(tone)e.dataset.tone=tone;else delete e.dataset.tone}
@@ -14,7 +14,7 @@ function confirmBox(title,text,label,code,send){
   const d=el("dialog"),f=el("div","dialog-body"),h=el("h2","",title),box=el("div","field"),l=el("label","","인증 앱 6자리 코드"),i=el("input","key"),
     e=el("p","err"),acts=el("div","dialog-acts"),no=el("button","btn","취소"),go=el("button",code?"btn btn-primary":"btn btn-danger",label);
   h.id="cf-h";d.setAttribute("aria-labelledby","cf-h");i.id="cf-code";l.htmlFor=i.id;i.inputMode="numeric";i.autocomplete="one-time-code";i.maxLength=7;i.spellcheck=false;
-  e.setAttribute("role","alert");e.hidden=true;no.type=go.type="button";box.append(l,i);acts.append(no,go);f.append(h,el("p","sub",text));if(code)f.append(box);f.append(e,acts);d.append(f);document.body.append(d);
+  e.setAttribute("role","alert");e.hidden=true;no.type=go.type="button";box.append(l,i);acts.append(e,no,go);f.append(h,el("p","sub",text));if(code)f.append(box);f.append(acts);d.append(f);document.body.append(d);
   const run=async()=>{if(go.disabled)return;const v=i.value.trim();if(code&&!v){e.textContent="6자리 코드를 입력하세요.";e.hidden=false;i.focus();return}
     go.disabled=true;const r=await send(v);go.disabled=false;i.value="";
     if(r.ok){d.close();return}
@@ -55,7 +55,7 @@ function draw(o){
   q("#events").replaceChildren(...(ev.length?ev.map(x=>row(x.event+(x.detail?` · ${x.detail}`:""),[x.device,x.ip].filter(Boolean).join(" · "),stamp(x.at),!x.ok)):[el("li","empty","아직 활동이 없습니다.")]));
   m.hidden=o.events.length<=FEW;m.textContent=all?"접기":`${o.events.length}개 모두 보기`;m.setAttribute("aria-expanded",String(all));
 }
-async function load(poll){if(q("#home").hidden)return;const r=await net.api("/api/overview"+(poll?"?poll":""));
+async function load(poll){if(q("#home").hidden)return;const my=++turn,r=await net.api("/api/overview"+(poll?"?poll":""));if(my!==turn)return;      // 늦게 온 예전 답이 새 내용을 덮지 않게
   if(r.ok){readAt=Date.now()/1000;draw(r.data);trouble(null);return}
   trouble(r,!!last);if(!last){state("#st-alfred","상태를 읽지 못했습니다","bad");state("#st-timetable","상태를 읽지 못했습니다","bad")}}
 q("#alarm-clear").addEventListener("click",()=>control("경보 해제","평소처럼 다른 승인 방법도 다시 쓸 수 있게 합니다.","경보 해제",{action:"clear"}));

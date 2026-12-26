@@ -33,7 +33,7 @@ function askApproval(what,by={}){
     make.href=`https://github.com/settings/tokens/new?scopes=repo,workflow&description=sync-note-once-${stamp}`;make.target="_blank";make.rel="noopener noreferrer";make.hidden=true;
     link.target="_blank";link.rel="noopener noreferrer";link.hidden=true;
     e.setAttribute("role","alert");e.hidden=true;again.type=app.type=no.type=go.type="button";app.hidden=true;
-    box.append(l,i);a.append(again,no,go);f.append(h,p,n,link,make,box,e,app,a);d.append(f);document.body.append(d);
+    box.append(l,i);a.append(e,again,no,go);f.append(h,p,n,link,make,box,app,a);d.append(f);document.body.append(d);
     let ok=false,byToken=false,byApp=false;
     /* 입력칸 하나를 코드용/토큰용으로 바꿔 씀 */
     const mode=t=>{byApp=false;byToken=t;app.hidden=!by.totp;box.hidden=false;again.textContent="코드 다시 받기";make.hidden=!t;link.hidden=true;link.textContent="GitHub에서 코드 보기";l.textContent=t?"GitHub 토큰 (classic, repo + workflow)":"승인 코드 8자리";

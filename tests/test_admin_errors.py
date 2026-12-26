@@ -77,7 +77,7 @@ def test_only_one_file_talks_to_the_server():
         assert ("fetch(" in t) is (name == "net.js"), name
     for page in ("gate.html", *core.APPS.values()):
         t = (core.STATIC / page).read_text(encoding="utf-8")
-        assert "<noscript>" in t and re.findall(r'src="/static/([\w.]+)"', t)[0] == "net.js"
+        assert "<noscript>" in t and re.findall(r'src="/static/([\w.]+)"', t)[:2] == ["theme.js", "net.js"]
 
 
 def test_every_device_reason_has_words():
