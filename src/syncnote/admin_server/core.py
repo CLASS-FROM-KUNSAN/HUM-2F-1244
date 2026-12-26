@@ -337,11 +337,18 @@ class _Call:
 
     def __init__(self, core: Core, ip: str, cookie: str) -> None:
         self.core, self.gk, self.ip, self.cookie = core, core.gatekeeper, ip, cookie
+        self.ended = ""                                 # 끝난 접속의 쿠키로 왔으면 끝난 까닭(gate.SUSPECT 위의 규칙)
         self.ref = ""                                   # 승인을 쓴 요청이면 시도와 결과를 잇는 값
 
     # -- 세션 · 기기 -----------------------------------------------------------
     def _session(self, *, touch: bool = True):
-        return self.gk.session(self.cookie or None, self.ip, touch=touch)
+        s = self.gk.session(self.cookie or None, self.ip, touch=touch)
+        if self.cookie and s.sid != self.cookie:
+            self.ended, odd = self.gk.came_back(self.cookie)
+            if odd:
+                log.warning("관리 서버: %s (%s)", odd, self.ip)
+                self.core.audit.add("끝난 쿠키", ok=False, ip=self.ip, detail=odd)
+        return s
 
     def _new(self, s) -> str:
         """세션이 새로 생겼으면 보낼 쿠키 값."""
@@ -362,6 +369,8 @@ class _Call:
     def _state(self, s, device: checks.DeviceResult) -> Reply:
         out = s.public(server=self.core.label, device=device.public())
         out["step"] = self._step(s)
+        if self.ended:
+            out["ended"] = self.ended
         if out["step"] == "totp":
             p = self.core.alarm.public()
             out["alarm"] = {"why": p["why"], "at": p["at"], "totp": p["totp"]}
@@ -395,7 +404,7 @@ class _Call:
         s = self._session(touch=touch)
         d = self._device(s)
         ok = d.ok and self._step(s) == "done"
-        return s, d, None if ok else _fail("gate", cookie=self._new(s))
+        return s, d, None if ok else _fail("gate", cookie=self._new(s), ended=self.ended)
 
     # -- 화면 -----------------------------------------------------------------
     def page(self, path: str) -> Reply:
@@ -403,7 +412,7 @@ class _Call:
         d = self._device(s)
         new = self._new(s)
         if not d.ok or self._step(s) != "done":
-            return Reply(303, b"", _TEXT, cookie=new, location="/?expired" if new and self.cookie else "/")
+            return Reply(303, b"", _TEXT, cookie=new, location=f"/?expired={self.ended}" if new and self.cookie else "/")
         return Reply(200, (STATIC / APPS[path]).read_bytes(), _HTML, cookie=new)
 
     def get(self, path: str, query: dict) -> Reply:
@@ -598,7 +607,9 @@ class _Call:
         gk, audit = self.gk, self.core.audit
         s = self._session()
         if path == "/api/gate/logout":
-            s = gk.logout(s)
+            if gk.end(s.sid, "logout") and s.pc_user:     # 지우고 묘비를 남김. 답의 새 쿠키가 브라우저의 것을 덮어 지움
+                audit.add("나가기", device=s.device_name, ip=self.ip)
+            s = gk.session(None, self.ip)
             return self._state(s, self._device(s))
         new = self._new(s)
         d = self._device(s)
@@ -612,7 +623,8 @@ class _Call:
                 return no
             s.cleared = self.core.alarm.id
             s = gk.rotate(s)
-            audit.add("접속", device=d.name, ip=self.ip, detail="경보 중 · 인증 앱")
+            if s.step == "done":                          # 그사이 나갔으면 들어온 것이 아님
+                audit.add("접속", device=d.name, ip=self.ip, detail="경보 중 · 인증 앱")
             return self._state(s, d)
         gate = "student" if path.endswith("/student") else "pc"
         if not gk.order_ok(s, gate):
@@ -642,7 +654,8 @@ class _Call:
         gk.advance(s, gate, who=who)
         if s.step == "done":
             s = gk.rotate(s)
-            audit.add("접속", device=d.name, ip=self.ip)
+            if s.step == "done":
+                audit.add("접속", device=d.name, ip=self.ip)
         log.info("관리 서버 게이트 %s 통과: %s (%s)", gate, self.ip, d.name)
         return self._state(s, d)
 

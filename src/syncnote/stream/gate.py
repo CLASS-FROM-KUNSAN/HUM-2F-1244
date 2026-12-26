@@ -34,7 +34,6 @@ log = get_logger("stream.gate")
 COOKIE_SEC = 30 * 24 * 3600               # 브라우저가 쿠키를 갖고 있는 시간. 언제 끝나는지는 서버가 정함(송출이 끝나면 모두 끝)
 OFFLINE_SEC = 60                          # 이만큼 이어서 오프라인이면 끝냄(Wi-Fi 에서 LTE 로 바뀌는 정도는 넘김)
 SWEEP_SEC = 15
-LATE_SEC = 10                             # 나가기 직전에 보낸 요청이 늦게 닿는 것은 이상한 일로 적지 않음
 STEPS = ("student", "pc", "totp")
 NOT_READY = "이 PC 에 학번·비밀번호가 저장돼 있지 않아 로그인할 수 없습니다. PC 에서 scripts\\set_password.bat 을 실행하세요."
 REASON = {
@@ -48,6 +47,7 @@ WRONG = {"student": "학번 또는 비밀번호가 맞지 않습니다.", "pc": 
 ENDED = {
     "offline": "이 기기가 Tailscale 에서 오프라인이 되어 접속을 끝냈습니다. 다시 확인하세요.",
     "dropped": "송출하는 PC 에서 이 접속을 끊었습니다. 다시 확인하세요.",
+    "moved": "이 접속의 쿠키가 다른 주소에서 쓰여 접속을 끝냈습니다. 직접 한 것이 아니면 송출하는 PC 에서 활동 기록을 보세요.",
     "expired": "오래 쓰지 않아 접속이 끝났습니다. 다시 확인하세요.",
 }
 LABEL = {"student": "학번", "pc": "Windows 계정", "totp": "인증 앱 코드"}
@@ -133,7 +133,7 @@ class Gate:
         self._check_ip = device_check or (lambda ip: checks.check_device(ip, self._devices, allowed=self.allowed))
         self._student, self._pc, self._on_alarm = student_check, pc_check, on_alarm
         self._online = online or (self._seen_online if device_check is None else lambda _ip: None)
-        self._now, self._stop, self._late = now, threading.Event(), set()
+        self._now, self._stop = now, threading.Event()
         self._busy = threading.Lock()
 
     # -- 오프라인이 된 기기 내보내기 --------------------------------------------------
@@ -174,15 +174,10 @@ class Gate:
         self._stop.set()
 
     def _ended(self, ticket: str, ip: str) -> str:
-        """끝난 접속의 쿠키가 다시 왔을 때 보여 줄 말. 지운 쿠키가 또 오면 누가 베껴 둔 것일 수 있어 적어 둠."""
-        g = self.keeper.grave(ticket)
-        if g is None:
-            return ""
-        at, why = g
-        if why in ("logout", "moved") and self._now() - at > LATE_SEC and g not in self._late:
-            self._late.add(g)
-            self.audit.add("끝난 쿠키", ok=False, ip=ip, detail="나가기로 지운 접속의 쿠키가 다시 옴" if why == "logout"
-                           else "다른 기기에서 온 뒤 끝낸 접속의 쿠키가 다시 옴")
+        """끝난 접속의 쿠키가 다시 왔을 때 보여 줄 말. 규칙은 관리 서버와 같음(Gatekeeper.came_back)."""
+        why, odd = self.keeper.came_back(ticket)
+        if odd:
+            self.audit.add("끝난 쿠키", ok=False, ip=ip, detail=odd)
         return ENDED.get(why, "")
 
     # -- 상태 --------------------------------------------------------------------

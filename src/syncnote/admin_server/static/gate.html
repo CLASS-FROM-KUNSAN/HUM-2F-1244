@@ -14,7 +14,7 @@
 <main>
   <noscript><p class="note" data-tone="bad"><span>이 화면은 JavaScript가 있어야 합니다. 브라우저 설정에서 켠 뒤 새로 고치세요.</span></p></noscript>
   <header class="stack"><h1>sync-note 관리 서버</h1><p class="sub" id="server">접속을 확인하고 있습니다…</p></header>
-  <p class="note" id="expired" data-tone="warn" role="status" hidden><span>접속이 끝났습니다. 30분 동안 쓰지 않았거나, 다른 기기에서 끊었거나, 이 기기가 Tailscale에서 빠졌습니다. 다시 확인하세요.</span></p>
+  <p class="note" id="expired" data-tone="warn" role="status" hidden><span id="expired-why">접속이 끝났습니다. 30분 동안 쓰지 않았거나, 다른 기기에서 끊었거나, 이 기기가 Tailscale에서 빠졌습니다. 다시 확인하세요.</span></p>
 
   <section class="note" id="down" data-tone="bad" role="alert" hidden><span><b id="down-title"></b><br><span id="down-msg"></span></span><button class="btn" type="button" id="down-retry">다시 확인</button></section>
 

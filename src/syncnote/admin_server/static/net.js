@@ -21,7 +21,7 @@ self.api=async(path,body)=>{
   const out={ok:false,status:r.status,error:d.error,title:d.title||"",message:d.message,retry:!!d.retry,data:d};
   if(d.error==="gate"){
     if(self.hold())return {...out,message:"저장하지 않았습니다. 고친 내용은 이 화면에 남아 있습니다. 새 탭에서 관리 서버에 다시 접속한 뒤 여기서 저장하세요."};
-    try{sessionStorage.setItem("expired","1")}catch{/* 안내만 빠짐 */}
+    try{sessionStorage.setItem("expired",d.ended||"1")}catch{/* 안내만 빠짐 */}
     if(location.pathname==="/")location.reload();else location.href="/";return never()}
   if(d.error==="lockdown"&&!self.hold()){location.reload();return never()}      /* 잠금 화면은 서버가 줌 */
   return out;

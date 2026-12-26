@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -22,7 +23,15 @@ MAX_FAILS = 5
 LOCK_SEC = 300
 LOCK_MAX_SEC = 3600
 ABSOLUTE_SEC = 8 * 3600
-MAX_GRAVES = 2000               # 끝난 접속을 기억하는 개수
+
+# -- 묘비: 끝난 접속의 쿠키를 기억해 두고 다시 오면 알아봄(관리 서버와 중계가 같은 규칙) --------------------
+MAX_GRAVES = 2000
+LATE_SEC = 10                 # 나가기 직전에 보낸 요청이 늦게 닿는 것은 이상한 일로 적지 않음
+TICKET = re.compile(r"[A-Za-z0-9_-]{43}")      # 서버가 만드는 쿠키 값의 모양(token_urlsafe(32)). 이 모양이 아니면 찾아보지도 않음
+SUSPECT = {
+    "logout": "나가기로 끝낸 접속의 쿠키가 다시 옴",
+    "moved": "들어와 있던 접속의 쿠키가 다른 주소에서 옴",
+}
 APPROVE_SEC = 10 * 60         # 승인한 작업 하나를 다시 보낼 수 있는 시간(그 작업 한 번만, 다른 작업은 다시 승인)
 # 전역 실패 상한 — 웹이 말하는 IP 를 바꿔 가며 대입해도 이 수를 넘지 못함(어느 IP 든 합쳐서, 10분 창)
 GLOBAL_WINDOW = 10 * 60
@@ -63,6 +72,14 @@ class _Fails:
 
 
 @dataclass
+class _Grave:
+    at: float
+    why: str                        # logout · dropped · offline · expired · moved
+    entered: bool                   # 게이트를 모두 지난 접속이었나(지나는 중이던 것은 훔쳐도 쓸모없음)
+    told: bool = False              # 다시 온 것을 이미 적었나
+
+
+@dataclass
 class Gatekeeper:
     idle_sec: float = 30 * 60
     now: Callable[[], float] = time.time
@@ -71,23 +88,34 @@ class Gatekeeper:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _global: dict[str, list[float]] = field(default_factory=dict)
     on_global_lock: Callable[[str], None] | None = None     # 전역 상한에 처음 닿을 때(경보)
-    _graves: dict[str, tuple[float, str]] = field(default_factory=dict)   # 끝난 접속의 묘비: 쿠키 값의 해시 → (때, 까닭)
+    _graves: dict[str, _Grave] = field(default_factory=dict)              # 쿠키 값의 해시 → 묘비(값 자체는 남기지 않음)
 
     # -- 끝난 접속(묘비) ---------------------------------------------------------
     def _bury(self, sid: str, why: str) -> Session | None:
         """접속을 끝내고 묘비를 남김(잠금을 쥔 채로 부름). 처리 중이던 요청이 되살리지 못하게 단계도 처음으로."""
         s = self._sessions.pop(sid, None)
         if s is not None:
-            s.step = "device"
-            self._graves[hashlib.sha256(sid.encode()).hexdigest()] = (self.now(), why)
+            self._graves[self._key(sid)] = _Grave(self.now(), why, s.step == "done")
+            s.step, s.grant, s.approved_until, s.token_open = "device", "", 0.0, False
             while len(self._graves) > MAX_GRAVES:
                 del self._graves[next(iter(self._graves))]
         return s
 
-    def grave(self, sid: str | None) -> tuple[float, str] | None:
-        """이 쿠키가 끝난 접속의 것이면 (때, 까닭). 까닭: logout · dropped · offline · expired · moved."""
+    @staticmethod
+    def _key(sid: str) -> str:
+        return hashlib.sha256(sid.encode()).hexdigest()
+
+    def came_back(self, sid: str | None) -> tuple[str, str]:
+        """받아 주지 않은 쿠키가 끝난 접속의 것이면 (까닭, 적어 둘 말). 적어 둘 말은 수상할 때 한 번만."""
+        if not sid or not TICKET.fullmatch(sid):
+            return "", ""
         with self._lock:
-            return self._graves.get(hashlib.sha256((sid or "").encode()).hexdigest())
+            g = self._graves.get(self._key(sid))
+            if g is None:
+                return "", ""
+            odd = g.entered and not g.told and (g.why == "moved" or (g.why == "logout" and self.now() - g.at > LATE_SEC))
+            g.told = g.told or odd
+            return g.why, SUSPECT[g.why] if odd else ""
 
     def end(self, sid: str, why: str) -> bool:
         with self._lock:

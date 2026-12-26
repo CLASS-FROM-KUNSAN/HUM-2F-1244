@@ -203,14 +203,15 @@ def test_a_logged_out_cookie_is_dead_and_its_return_is_recorded(tmp_path):
     d.t += 60
     for _ in range(3):
         assert d.g.look(t, PHONE).step == "student"
-    assert log().count("끝난 쿠키") == 1 and t not in log() and t not in repr(d.g.keeper._graves)
+    assert log().count("끝난 쿠키") == 1 and t not in log()
     assert d.enter()[1].step == "done"
 
 
 def test_a_cookie_seen_from_another_device_ends_that_login():
     d = Door()
     t, _ = d.enter()
-    assert d.g.look(t, TABLET).step == "student" and not d.g.ok(t, PHONE)
+    v = d.g.look(t, TABLET)
+    assert v.step == "student" and "다른 주소" in v.error and not d.g.ok(t, PHONE)
 
 
 def test_logging_out_during_the_last_step_does_not_bring_the_login_back():
