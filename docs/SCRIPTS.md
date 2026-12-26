@@ -90,10 +90,10 @@ cp949 창과 UTF-8 창 **모두에서** 이전 줄의 한글 조각이 명령으
 
 | 파일 | 하는 일 |
 |---|---|
-| `setup.bat` | 최초 1회 설치(더블클릭). 가상환경 → 패키지 → Playwright 브라우저(학교망 인증서 검사면 Windows 인증서로 다시) → ffmpeg·SoX → Tailscale → config.toml → 마이크 권한. 실행되지 않는 `.venv` 는 지우지 않고 `.venv.broken-<번호>` 로 옮김. |
+| `setup.bat` | 최초 1회 설치(더블클릭). 가상환경 → 패키지 → Playwright 브라우저(학교망 인증서 검사면 Windows 인증서로 다시) → ffmpeg·SoX → Tailscale → config.toml → 마이크 권한. 실행되지 않는 `.venv` 는 지우지 않고 `.venv.broken-<번호>` 로 옮김. 맨 처음 Windows 판 안내(`_os_check.bat`) — **절대 멈추지 않음**, 오래된 빌드는 호환 경로로 설치. |
 | `timetable_edit.bat` | 시간표 편집기(GUI). PySide6 가 없으면 그 자리에서 설치를 물음. |
 | `set_password.bat` | 비밀번호·토큰을 Windows 자격 증명 관리자에 저장(화면·파일에 안 남음). `set_password.bat 1` 처럼 번호를 주면 메뉴 없이 그 항목. |
-| `doctor.bat` | 환경 점검. |
+| `doctor.bat` | 환경 점검. 맨 처음 Windows 판 안내(`_os_check.bat`) — **절대 멈추지 않음**, 오래된 빌드는 호환 경로로 설치. doctor 는 Windows 판·빌드를 보고하고, 이슈에 붙일 인벤토리가 없거나 하루 지났으면 뒤에서 모음. |
 | `devices.bat` | 오디오 장치 목록(이름을 config.toml 에 적음). |
 | `record_now.bat` | 지금 바로 녹화. 창을 닫거나 Ctrl+C 면 안전하게 마무리. |
 | `stream_now.bat` | 실시간 오디오 송출(Tailscale). Ctrl+C 면 멈추고 serve 를 끄고 이슈를 닫음. Tailscale 이 없으면 먼저 복구 설치(`_ts_step.bat`). |
@@ -137,3 +137,36 @@ cp949 창과 UTF-8 창 **모두에서** 이전 줄의 한글 조각이 명령으
 - `activity_host.bat` — 브라우저 확장이 띄우는 네이티브 메시징 호스트. 표준출력은 통신용이라
   아무것도 출력하지 않습니다(`_common.bat` 을 부르지 않음).
 - `record_audio.sh`, `stream_now.sh` — macOS·Linux 용.
+
+## 이슈 첨부 — 실기기 인벤토리 (필수)
+자동 이슈(`incidents.py`)는 새 이슈마다 이 PC 의 **시스템 정보 · 드라이버 · 전체 장치 · 전체 프로그램(스토어 앱 포함) ·
+전체 저장공간 · 폴더 크기**(사용자 홈 · 녹화 데이터 · 프로그램 폴더 · C:\ 에서 아래 명령 그대로)를 댓글로 나눠 붙입니다
+(사용자 결정 2026-12-26, 공개 저장소에 그대로 — 비밀값(토큰·비밀번호 꼴)만 가림).
+```
+Get-ChildItem | ForEach-Object { $size = if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $_.Length }; [PSCustomObject]@{ Name = $_.Name; Type = if ($_.PSIsContainer) { "Folder" } else { "File" }; "Size(MB)" = [math]::Round($size / 1MB, 2) } } | Sort-Object "Size(MB)" -Descending
+```
+모으기는 `python -m syncnote.inventory --collect`(분리된 프로세스, 녹화·중계 중이면 안 함) — 수집본이 없으면 그 이슈는
+'첨부 대기'로 두었다가 다 모이면 다음 전송 때 붙입니다. `--print` 마지막 수집본, `--os` Windows 판·지원 여부.
+
+## 오래된 Windows 10 (1607 LTSB · 빌드 14393 등) — 반드시 지원
+막지 않고 설치합니다(사용자 결정 2026-12-26). 1809(17763) 전 빌드에는 `tar.exe`·`curl.exe`(1803~)가 없고
+LTSB 에는 winget·스토어가 없어서, 그 자리마다 호환 경로를 둡니다.
+
+| 하는 일 | 새 빌드 | 오래된 빌드(호환 경로) |
+|---|---|---|
+| Python(`bootstrap_python.ps1`) | `tar.exe` 로 풂 | `_expand_targz.ps1` — PowerShell 5.1 + .NET GZipStream 으로 직접 풂(실측: CPython 3.12.16 3,461개 17.7초) |
+| git | 시스템 git | `syncnote.git_fetch` — 공식 MinGit zip(관리자 불필요, 해시 확인) → winget |
+| GitHub CLI | 시스템 gh | `syncnote.gh_fetch` — 공식 릴리스 zip(기기 종류별, checksums 확인) → winget |
+| ffmpeg · Tailscale | winget 등 | 직접 내려받기(이미 있음) |
+| 오류 창 | — | 프로그램 시작 시 Windows 시스템 오류 대화상자(DLL 진입점 없음 등)를 끔 — 누를 사람 없는 창에 멈추지 않고 Python 오류로 받아 폴백 |
+
+| VC++ 런타임 | (보통 다른 프로그램이 깔아 둠) | `syncnote.vcredist` — 전사(ctranslate2·onnxruntime)가 쓰는 MSVCP140*.dll 이 Windows 10 기본에는 없음. setup·doctor 가 공식 Microsoft 재배포 패키지를 서명 확인 후 조용히 설치(녹화 중이면 미룸) |
+| 시간표 편집 | Qt 6 화면 | **1703(15063) 전 빌드는 Qt 6 화면이 못 뜸** → 글자 편집기(`timetable/text_editor.py`): 표 보기 → 백업 → 메모장 → 같은 검증. Alfred 관리 창은 명령 안내 |
+| VeraCrypt | 1.26.31(저장소 조각) | 1809(17763) 전 빌드는 **1.26.15**(이 빌드를 지원하는 마지막 판, 해시·IDRIX 서명 고정) |
+| HTTPS 내려받기 | — | `syncnote.netssl`: Windows 인증서 체계(truststore — 빠진 루트 자동 갱신·학교 프록시 인증서) → 실패 시 certifi |
+
+**정정(2026-12-26)**: 앞서 "Qt 6 가 쓰는 Windows 기능은 1607 부터라 14393 이 경계선"이라고 적었으나 틀렸습니다.
+PySide6 의 `qwindows.dll` 이 `SetProcessDpiAwarenessContext`(1703+)를 **정적으로** 가져다 써서 1607 에서는
+Qt 화면이 뜨지 않습니다(다중 에이전트 검토에서 pefile 로 확인). 그래서 위 글자 편집기를 둡니다.
+Tailscale 은 "Windows 10 이상"(새 화면만 1903+, 우리는 명령줄 사용). 강의실 14393 실기 검증 전.
+

@@ -38,6 +38,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from . import netssl
 from .release import machine_prefix
 
 KST = timezone(timedelta(hours=9))
@@ -211,7 +212,7 @@ class GitHub:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "syncnote-watchdog",
         })
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with netssl.urlopen(req, timeout=30) as resp:
             body = resp.read()
         return json.loads(body) if body else None
 

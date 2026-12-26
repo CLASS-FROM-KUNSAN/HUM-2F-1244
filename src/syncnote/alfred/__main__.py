@@ -242,6 +242,13 @@ def cmd_session_secret(args) -> int:
 
 def cmd_gui(args) -> int:
     """Alfred 관리 창(PySide6): 로그인/세션점검/시크릿/업로드/클라우드 실행을 버튼으로."""
+    from ..timetable.text_editor import qt_usable
+    usable, why = qt_usable()
+    if not usable:
+        # Qt 6 화면이 못 뜨는 오래된 Windows 10 — 창을 띄우다 프로세스가 끝나지 않게 같은 일을 명령으로 안내
+        print(why.replace("시간표 화면", "Alfred 관리 창").replace(" 글자 편집기로 엽니다.", ""))
+        print("  같은 일은 명령으로 할 수 있습니다:  python -m syncnote.alfred --help")
+        return 2
     try:
         from . import admin_gui
     except ImportError as exc:

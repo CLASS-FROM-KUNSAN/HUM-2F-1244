@@ -1,0 +1,1497 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Alfred 관리 창. Qt Designer 로 열어 배치를 바꿀 수 있습니다:
+      pyside6-designer src/syncnote/alfred/admin_window.ui
+  objectName 은 admin_gui.py 가 찾는 이름이라 바꾸지 마세요.
+  색은 맨 위 AlfredAdmin 의 styleSheet 한 곳에 있습니다. 체크·화살표 그림(alfred:*.svg)은
+  실행할 때 icons 폴더에서 찾으므로 Designer 미리보기에는 안 보일 수 있습니다.
+-->
+<ui version="4.0">
+ <class>AlfredAdmin</class>
+ <widget class="QWidget" name="AlfredAdmin">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>920</width>
+    <height>820</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>820</width>
+    <height>700</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>Alfred 관리 도구</string>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">/* 기본 */
+QWidget { font-family:"Malgun Gothic","Noto Sans CJK KR","Apple SD Gothic Neo"; font-size:13px; color:#e6ebf5; }
+QWidget#AlfredAdmin { background:#0e1524; }
+QLabel, QCheckBox { background:transparent; }
+QLabel#title { font-size:22px; font-weight:bold; }
+QLabel[role="hint"] { color:#9fb0ca; font-size:12px; }
+QLabel[role="section"] { font-size:14px; font-weight:bold; }
+QToolTip { background:#1c2740; color:#e6ebf5; border:1px solid #4a5b7a; padding:4px; }
+
+/* 상태 알약: state = idle | running */
+QLabel#pill { border-radius:13px; padding:0 12px; font-weight:bold; font-size:12px; background:#123524; color:#86efac; }
+QLabel#pill[state="running"] { background:#4a2c0a; color:#fcd34d; }
+
+/* 세션 막대: state = ok | missing | failed(세션은 있지만 2단계 점검 실패) */
+QFrame#sessionBar { background:#10261f; border:1px solid #24543f; border-radius:8px; }
+QFrame#sessionBar[state="missing"] { background:#2a1620; border-color:#6b2a3a; }
+QLabel#sess_state { font-weight:bold; color:#86efac; }
+QFrame#sessionBar[state="missing"] QLabel#sess_state { color:#fca5a5; }
+QFrame#sessionBar[state="failed"] { background:#2a1d0c; border-color:#a16207; }
+QFrame#sessionBar[state="failed"] QLabel#sess_state { color:#fcd34d; }
+QLabel#miss_banner { background:#7f1d1d; color:#fee2e2; border-radius:8px; padding:8px 12px; }
+
+/* 단계 카드: state = todo | next | running | done | failed */
+QFrame[role="step"] { background:#151e30; border:1px solid #26324a; border-radius:10px; }
+QFrame[role="step"][state="next"] { background:#17233c; border-color:#3b82f6; }
+QFrame[role="step"][state="running"] { border-color:#d99a2b; }
+QFrame[role="step"][state="failed"] { border-color:#c2414b; }
+QLabel[role="stepTitle"] { font-size:14px; font-weight:bold; }
+QLabel[role="tag"] { font-size:11px; color:#f5c27a; border:1px solid #6b4a1c; border-radius:4px; padding:1px 6px; }
+QLabel[role="badge"] { background:#243049; color:#b8c6de; border-radius:14px; font-weight:bold; }
+QFrame[state="next"] QLabel[role="badge"] { background:#2563eb; color:#ffffff; }
+QFrame[state="running"] QLabel[role="badge"] { background:#4a2c0a; color:#fcd34d; }
+QFrame[state="done"] QLabel[role="badge"] { background:#174a31; color:#a7f3c5; }
+QFrame[state="failed"] QLabel[role="badge"] { background:#5c1c26; color:#fecaca; }
+
+/* 버튼: 채움색은 '다음 할 일' 하나에만 */
+QPushButton { background:transparent; color:#d5deee; border:1px solid #4a5b7a; border-radius:6px; padding:0 12px; }
+QPushButton:hover { background:#22304b; }
+QPushButton:pressed { background:#1a2540; }
+QPushButton:focus { border:1px solid #93c5fd; }
+QPushButton[role="action"] { font-weight:bold; }
+QFrame[state="next"] QPushButton[role="action"] { background:#2563eb; border-color:#2563eb; color:#ffffff; }
+QFrame[state="next"] QPushButton[role="action"]:hover { background:#1d4ed8; }
+QFrame[state="next"] QPushButton[role="action"]:focus { border-color:#dbeafe; }
+QFrame[role="step"] QPushButton#cloud_btn[live="true"] { background:#b45309; border-color:#f59e0b; color:#ffffff; }
+QFrame[role="step"] QPushButton#cloud_btn[live="true"]:hover { background:#92400e; }
+QPushButton#upload_btn[live="true"] { border-color:#f59e0b; color:#fcd34d; }
+QPushButton#stop_btn:enabled { background:#5c1c26; border-color:#c2414b; color:#fee2e2; }
+QPushButton#stop_btn:enabled:hover { background:#7f2432; }
+QPushButton:disabled, QFrame[role="step"] QPushButton[role="action"]:disabled,
+QFrame[role="step"] QPushButton#cloud_btn:disabled { background:transparent; border-color:#2b3852; color:#74849f; }
+/* live(실제 업로드) 색이 비활성보다 구체적이라 따로 — 없으면 잠겨도 켜진 색으로 보임 */
+QPushButton#upload_btn[live="true"]:disabled { border-color:#2b3852; color:#74849f; }
+
+/* 입력 */
+QLineEdit, QSpinBox { background:#0a101d; border:1px solid #4a5b7a; border-radius:6px; padding:0 8px; selection-background-color:#2563eb; }
+QLineEdit:focus, QSpinBox:focus { border-color:#60a5fa; }
+QSpinBox { padding-right:22px; }
+QSpinBox::up-button { subcontrol-origin:border; subcontrol-position:top right; width:22px; border:none; }
+QSpinBox::down-button { subcontrol-origin:border; subcontrol-position:bottom right; width:22px; border:none; }
+QSpinBox::up-arrow { image:url(alfred:up.svg); width:9px; height:9px; }
+QSpinBox::down-arrow { image:url(alfred:down.svg); width:9px; height:9px; }
+QCheckBox { spacing:8px; }
+QCheckBox::indicator { width:16px; height:16px; border:1px solid #7f91b0; border-radius:4px; background:#0a101d; }
+QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color:#93c5fd; }
+QCheckBox::indicator:checked { background:#2563eb; border-color:#93c5fd; image:url(alfred:check.svg); }
+
+/* 로그 */
+QPlainTextEdit#log { background:#070b14; border:1px solid #26324a; border-radius:8px; padding:8px; color:#c9f2d6;
+  font-family:"D2Coding","Consolas","Malgun Gothic","Noto Sans Mono CJK KR"; font-size:12px; }
+QScrollBar:vertical { background:transparent; width:10px; margin:2px; }
+QScrollBar::handle:vertical { background:#3a4964; border-radius:3px; min-height:28px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="rootLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
+   <property name="leftMargin">
+    <number>18</number>
+   </property>
+   <property name="topMargin">
+    <number>16</number>
+   </property>
+   <property name="rightMargin">
+    <number>18</number>
+   </property>
+   <property name="bottomMargin">
+    <number>16</number>
+   </property>
+   <item>
+    <layout class="QHBoxLayout" name="header">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="title">
+       <property name="text">
+        <string>Alfred 관리 도구</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer6">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>8</width>
+         <height>8</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QLabel" name="pill">
+       <property name="text">
+        <string>● 대기 중</string>
+       </property>
+       <property name="state" stdset="0">
+        <string notr="true">idle</string>
+       </property>
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>16777215</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignCenter</set>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QFrame" name="sessionBar">
+     <property name="state" stdset="0">
+      <string notr="true">missing</string>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QVBoxLayout" name="sessionCol">
+      <property name="spacing">
+       <number>3</number>
+      </property>
+      <property name="leftMargin">
+       <number>14</number>
+      </property>
+      <property name="topMargin">
+       <number>9</number>
+      </property>
+      <property name="rightMargin">
+       <number>14</number>
+      </property>
+      <property name="bottomMargin">
+       <number>9</number>
+      </property>
+      <item>
+       <layout class="QHBoxLayout" name="sessionRow">
+        <property name="spacing">
+         <number>8</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QLabel" name="sess_state">
+          <property name="text">
+           <string>● 세션 없음 — 1단계부터 시작하세요</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="spacer7">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>8</width>
+            <height>8</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="info_lbl">
+          <property name="text">
+           <string>레포 · 설정</string>
+          </property>
+          <property name="role" stdset="0">
+           <string notr="true">hint</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="sess_lbl">
+        <property name="text">
+         <string>세션 파일 경로</string>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">hint</string>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="miss_banner">
+     <property name="text">
+      <string>필수 Alfred 설정이 비어 있습니다.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="step1">
+     <property name="role" stdset="0">
+      <string notr="true">step</string>
+     </property>
+     <property name="state" stdset="0">
+      <string notr="true">next</string>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="step1_row" stretch="0,1,0">
+      <property name="spacing">
+       <number>14</number>
+      </property>
+      <property name="leftMargin">
+       <number>14</number>
+      </property>
+      <property name="topMargin">
+       <number>10</number>
+      </property>
+      <property name="rightMargin">
+       <number>14</number>
+      </property>
+      <property name="bottomMargin">
+       <number>10</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="step1_badge">
+        <property name="text">
+         <string>1</string>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">badge</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QVBoxLayout" name="step1_col">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="step1_head">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="step1_title">
+            <property name="text">
+             <string>로그인 · 세션 저장</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">stepTitle</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer1">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>8</width>
+              <height>8</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="step1_fields">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="profile_lbl">
+            <property name="text">
+             <string>Chrome 프로필</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">hint</string>
+            </property>
+            <property name="buddy">
+             <cstring>profile_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="profile_edit">
+            <property name="placeholderText">
+             <string>Default</string>
+            </property>
+            <property name="toolTip">
+             <string>Chrome 서브프로필 이름(보통 Default).</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>90</width>
+              <height>30</height>
+             </size>
+            </property>
+            <property name="text">
+             <string notr="true">Default</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="wait_lbl">
+            <property name="text">
+             <string>로그인 대기</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">hint</string>
+            </property>
+            <property name="buddy">
+             <cstring>wait_spin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QSpinBox" name="wait_spin">
+            <property name="suffix">
+             <string> 초</string>
+            </property>
+            <property name="minimum">
+             <number>10</number>
+            </property>
+            <property name="maximum">
+             <number>600</number>
+            </property>
+            <property name="value">
+             <number>45</number>
+            </property>
+            <property name="toolTip">
+             <string>브라우저를 띄우고 이 시간 뒤 세션을 자동 저장합니다.
+그 안에 카메라 라이브뷰가 보이게 하세요.</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>92</width>
+              <height>30</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="copy_cb">
+            <property name="text">
+             <string>Chrome 안 닫고 복사</string>
+            </property>
+            <property name="toolTip">
+             <string>켜짐: 실행 중인 Chrome 을 닫지 않고 프로필을 복사해 세션을 가져옵니다.
+꺼짐: Chrome 을 완전히 닫고 실제 프로필을 직접 엽니다(가장 확실).</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPushButton" name="login_btn">
+        <property name="text">
+         <string>로그인 · 세션 저장</string>
+        </property>
+        <property name="toolTip">
+         <string>창 브라우저로 alfred.camera 를 열고, 지정 대기시간 뒤 세션을 저장합니다.</string>
+        </property>
+        <property name="cursor">
+         <cursorShape>PointingHandCursor</cursorShape>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>176</width>
+          <height>38</height>
+         </size>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">action</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="step2">
+     <property name="role" stdset="0">
+      <string notr="true">step</string>
+     </property>
+     <property name="state" stdset="0">
+      <string notr="true">todo</string>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="step2_row" stretch="0,1,0">
+      <property name="spacing">
+       <number>14</number>
+      </property>
+      <property name="leftMargin">
+       <number>14</number>
+      </property>
+      <property name="topMargin">
+       <number>10</number>
+      </property>
+      <property name="rightMargin">
+       <number>14</number>
+      </property>
+      <property name="bottomMargin">
+       <number>10</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="step2_badge">
+        <property name="text">
+         <string>2</string>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">badge</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QVBoxLayout" name="step2_col">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="step2_head">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="step2_title">
+            <property name="text">
+             <string>세션 점검</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">stepTitle</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer2">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>8</width>
+              <height>8</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QLabel" name="step2_desc">
+          <property name="text">
+           <string>저장된 세션이 지정한 계정·기기와 정확히 같은지 봅니다. ID는 가려서 표시합니다.</string>
+          </property>
+          <property name="role" stdset="0">
+           <string notr="true">hint</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="step2_fields">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="acc_lbl">
+            <property name="text">
+             <string>기대 계정</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">hint</string>
+            </property>
+            <property name="buddy">
+             <cstring>acc_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="acc_edit">
+            <property name="placeholderText">
+             <string>비우면 설정값 사용</string>
+            </property>
+            <property name="toolTip">
+             <string>기대 Alfred 계정: 로그인 email 또는 appUserId. 세션과 정확히 같아야 통과.</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>90</width>
+              <height>30</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="dev_lbl">
+            <property name="text">
+             <string>기대 기기</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">hint</string>
+            </property>
+            <property name="buddy">
+             <cstring>dev_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="dev_edit">
+            <property name="placeholderText">
+             <string>비우면 설정값 사용</string>
+            </property>
+            <property name="toolTip">
+             <string>기대 기기 리소스 ID(ac.viewer.device.resource). 정확히 같아야 통과.</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>90</width>
+              <height>30</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPushButton" name="verify_btn">
+        <property name="text">
+         <string>세션 점검</string>
+        </property>
+        <property name="toolTip">
+         <string>저장된 세션이 지정한 계정/기기인지 정확 일치로 검증합니다(ID 는 마스킹).</string>
+        </property>
+        <property name="cursor">
+         <cursorShape>PointingHandCursor</cursorShape>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>176</width>
+          <height>38</height>
+         </size>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">action</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="step3">
+     <property name="role" stdset="0">
+      <string notr="true">step</string>
+     </property>
+     <property name="state" stdset="0">
+      <string notr="true">todo</string>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="step3_row" stretch="0,1,0">
+      <property name="spacing">
+       <number>14</number>
+      </property>
+      <property name="leftMargin">
+       <number>14</number>
+      </property>
+      <property name="topMargin">
+       <number>10</number>
+      </property>
+      <property name="rightMargin">
+       <number>14</number>
+      </property>
+      <property name="bottomMargin">
+       <number>10</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="step3_badge">
+        <property name="text">
+         <string>3</string>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">badge</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QVBoxLayout" name="step3_col">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="step3_head">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="step3_title">
+            <property name="text">
+             <string>GitHub 시크릿 업로드</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">stepTitle</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="step3_tag">
+            <property name="text">
+             <string>외부 전송</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">tag</string>
+            </property>
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Maximum">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer3">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>8</width>
+              <height>8</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QLabel" name="step3_desc">
+          <property name="text">
+           <string>세션을 ALFRED_SESSION_B64 시크릿에 올립니다. 값은 표시하지 않고, 실행 전에 한 번 더 묻습니다.</string>
+          </property>
+          <property name="role" stdset="0">
+           <string notr="true">hint</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPushButton" name="secret_btn">
+        <property name="text">
+         <string>시크릿 업로드</string>
+        </property>
+        <property name="toolTip">
+         <string>gh 로 세션 시크릿을 설정합니다(외부 전송 — 확인 후 실행).</string>
+        </property>
+        <property name="cursor">
+         <cursorShape>PointingHandCursor</cursorShape>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>176</width>
+          <height>38</height>
+         </size>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">action</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="step4">
+     <property name="role" stdset="0">
+      <string notr="true">step</string>
+     </property>
+     <property name="state" stdset="0">
+      <string notr="true">todo</string>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="step4_row" stretch="0,1,0">
+      <property name="spacing">
+       <number>14</number>
+      </property>
+      <property name="leftMargin">
+       <number>14</number>
+      </property>
+      <property name="topMargin">
+       <number>10</number>
+      </property>
+      <property name="rightMargin">
+       <number>14</number>
+      </property>
+      <property name="bottomMargin">
+       <number>10</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="step4_badge">
+        <property name="text">
+         <string>4</string>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">badge</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>28</width>
+          <height>28</height>
+         </size>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QVBoxLayout" name="step4_col">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="step4_head">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="step4_title">
+            <property name="text">
+             <string>클라우드 녹화 실행</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">stepTitle</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="step4_tag">
+            <property name="text">
+             <string>외부 실행</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">tag</string>
+            </property>
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Maximum">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer5">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>8</width>
+              <height>8</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="step4_fields">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="min_lbl">
+            <property name="text">
+             <string>녹화 길이</string>
+            </property>
+            <property name="role" stdset="0">
+             <string notr="true">hint</string>
+            </property>
+            <property name="buddy">
+             <cstring>min_spin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QSpinBox" name="min_spin">
+            <property name="suffix">
+             <string> 분</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>350</number>
+            </property>
+            <property name="value">
+             <number>2</number>
+            </property>
+            <property name="toolTip">
+             <string>클라우드에서 녹화할 길이.</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>92</width>
+              <height>30</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="dry_cb">
+            <property name="text">
+             <string>dry-run (업로드 안 함)</string>
+            </property>
+            <property name="toolTip">
+             <string>켜짐: 녹화만(릴리스 업로드 안 함).  꺼짐: 실제 업로드.
+아래 ‘조각 업로드’에도 함께 적용됩니다.</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer4">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>8</width>
+              <height>8</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPushButton" name="cloud_btn">
+        <property name="text">
+         <string>시험 녹화 실행</string>
+        </property>
+        <property name="toolTip">
+         <string>GitHub Actions 워크플로를 수동 실행합니다.</string>
+        </property>
+        <property name="cursor">
+         <cursorShape>PointingHandCursor</cursorShape>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>176</width>
+          <height>38</height>
+         </size>
+        </property>
+        <property name="role" stdset="0">
+         <string notr="true">action</string>
+        </property>
+        <property name="live" stdset="0">
+         <string notr="true">false</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="toolRow">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="tool_lbl">
+       <property name="text">
+        <string>도구</string>
+       </property>
+       <property name="role" stdset="0">
+        <string notr="true">section</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="doctor_btn">
+       <property name="text">
+        <string>설정 점검</string>
+       </property>
+       <property name="toolTip">
+        <string>Alfred 설정·전제조건을 점검합니다(doctor).</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="view_btn">
+       <property name="text">
+        <string>라이브뷰</string>
+       </property>
+       <property name="toolTip">
+        <string>저장된 세션으로 라이브뷰를 잠깐 엽니다(로컬 확인).</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="upload_btn">
+       <property name="text">
+        <string>조각 업로드 (시험)</string>
+       </property>
+       <property name="toolTip">
+        <string>쌓인 녹화 조각을 릴리스로 올립니다. 4단계의 dry-run 을 따릅니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+       <property name="live" stdset="0">
+        <string notr="true">false</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="settings_btn">
+       <property name="text">
+        <string>설정 편집기</string>
+       </property>
+       <property name="toolTip">
+        <string>config.toml 설정 편집기(필수 Alfred 설정 포함)를 엽니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="folder_btn">
+       <property name="text">
+        <string>세션 폴더</string>
+       </property>
+       <property name="toolTip">
+        <string>세션 파일이 있는 폴더를 탐색기로 엽니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer8">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>8</width>
+         <height>8</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="logBar">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="log_lbl">
+       <property name="text">
+        <string>실행 로그</string>
+       </property>
+       <property name="role" stdset="0">
+        <string notr="true">section</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer9">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>8</width>
+         <height>8</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="stop_btn">
+       <property name="text">
+        <string>■ 중지</string>
+       </property>
+       <property name="toolTip">
+        <string>실행 중인 작업을 멈춥니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="clear_btn">
+       <property name="text">
+        <string>지우기</string>
+       </property>
+       <property name="toolTip">
+        <string>로그를 비웁니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="copy_btn">
+       <property name="text">
+        <string>복사</string>
+       </property>
+       <property name="toolTip">
+        <string>로그를 클립보드에 복사합니다.</string>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>30</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QPlainTextEdit" name="log">
+     <property name="readOnly">
+      <bool>true</bool>
+     </property>
+     <property name="placeholderText">
+      <string>단계 버튼을 누르면 진행 상황이 여기에 표시됩니다.</string>
+     </property>
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>90</height>
+      </size>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>profile_edit</tabstop>
+  <tabstop>wait_spin</tabstop>
+  <tabstop>copy_cb</tabstop>
+  <tabstop>login_btn</tabstop>
+  <tabstop>acc_edit</tabstop>
+  <tabstop>dev_edit</tabstop>
+  <tabstop>verify_btn</tabstop>
+  <tabstop>secret_btn</tabstop>
+  <tabstop>min_spin</tabstop>
+  <tabstop>dry_cb</tabstop>
+  <tabstop>cloud_btn</tabstop>
+  <tabstop>doctor_btn</tabstop>
+  <tabstop>view_btn</tabstop>
+  <tabstop>upload_btn</tabstop>
+  <tabstop>settings_btn</tabstop>
+  <tabstop>folder_btn</tabstop>
+  <tabstop>stop_btn</tabstop>
+  <tabstop>clear_btn</tabstop>
+  <tabstop>copy_btn</tabstop>
+  <tabstop>log</tabstop>
+ </tabstops>
+ <resources />
+ <connections />
+</ui>

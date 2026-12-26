@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 
+from .. import netssl
 from ..logging_setup import get as get_logger
 
 log = get_logger("stream.ts_catalog")
@@ -175,7 +176,7 @@ def snapshot_path() -> Path:
 def _fetch_html(timeout: int) -> str:
     import urllib.request
     req = urllib.request.Request(PKGS, headers={"User-Agent": "syncnote"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정한 https 주소
+    with netssl.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정한 https 주소
         return r.read().decode("utf-8", "replace")
 
 

@@ -434,6 +434,7 @@ def issue_body(item: dict, count: int) -> str:
         f"| 명령 | `{redact(item.get('command', ''))}` |",
         f"| 로거 | `{item['logger']}` ({item['level']}) |",
         f"| 버전 | `{item.get('version', '')}` |",
+        f"| OS | {item.get('os') or os_line()} |",
         "",
         "**메시지**", "```", redact(item["message"]), "```",
         *(["**예외**", "```", exc, "```"] if exc else []),
@@ -442,6 +443,22 @@ def issue_body(item: dict, count: int) -> str:
         "_Sync Note 가 자동으로 올린 이슈입니다(src/syncnote/incidents.py). 같은 PC·같은 코드는 이 이슈에 "
         "댓글로 이어집니다. 해결되면 닫아 주세요 — 다시 나면 새로 엽니다._",
     ])
+
+
+_OS_LINE: list[str] = []
+
+
+def os_line() -> str:
+    """이 PC 의 Windows 판·빌드(한 번만 읽음). 이슈 표에 넣어 오래된 PC 가 섞였는지 바로 보이게."""
+    if not _OS_LINE:
+        try:
+            from .inventory import windows_version
+            v = windows_version()
+            import platform
+            _OS_LINE.append(v.line() if v is not None else platform.platform())
+        except Exception:  # noqa: BLE001
+            _OS_LINE.append("?")
+    return _OS_LINE[0]
 
 
 def comment_body(items: list[dict]) -> str:
@@ -522,6 +539,41 @@ class Reporter:
         except OSError:
             pass
 
+    # -- 실기기 인벤토리(사용자 결정: 새 이슈마다 필수) --------------------------------
+    def _inventory_dir(self) -> Path:
+        return self.dir.parent / "inventory"
+
+    def _attach_inventory(self, transport, number: int, machine: str) -> str:
+        """새 이슈에 인벤토리를 댓글로(나눠서). 수집본이 없으면 뒤에서 모으기 시작하고 'pending'."""
+        from . import inventory
+
+        inv = inventory.load_latest(self._inventory_dir())
+        if inv is None or time.time() - float(inv.get("collected_at", 0)) > inventory.STALE_SEC:
+            inventory.spawn_collector(self._inventory_dir())        # 오래됐으면 새로(다음 이슈부터)
+        if inv is None:
+            return "pending"
+        try:
+            for body in inventory.comments(inv, machine):
+                transport.comment(int(number), body)
+        except Exception as exc:  # noqa: BLE001 — 첨부 실패로 이슈 전송을 멈추지 않음(다음에 다시)
+            log.debug("인벤토리 첨부 실패(다음에 다시): %s", exc)
+            return "pending"
+        return "done"
+
+    def _attach_pending(self, transport, keys: list[str]) -> None:
+        index = self._index()
+        for key in keys[:3]:                       # 한 번에 너무 많이 쓰지 않게
+            entry = index.get(key) or {}
+            number = entry.get("number")
+            if not number or not transport.is_open(int(number)):
+                entry["inventory"] = "dropped"
+            else:
+                entry["inventory"] = self._attach_inventory(transport, int(number), key.split("|", 1)[0])
+                if entry["inventory"] == "pending":
+                    break                          # 아직 수집본 없음 — 다음 전송 때
+            index[key] = entry
+        self._save_index(index)
+
     def flush(self, *, now: float | None = None) -> FlushResult:
         res = FlushResult()
         if not self._lock.acquire(blocking=False):
@@ -551,12 +603,17 @@ class Reporter:
                 return res
         try:
             items = [i for i in self._read_queue() if self._key(i) not in self._sent]
-            if not items:
+            pending = [k for k, e in self._index().items() if isinstance(e, dict) and e.get("inventory") == "pending"]
+            if not items and not pending:
                 return res
             transport = self.transport_factory()
             if transport is None:
                 res.kept = len(items)
                 res.error = "올릴 길이 없음(토큰·gh 로그인 없음 또는 레포 미설정)"
+                return res
+            if pending:
+                self._attach_pending(transport, pending)
+            if not items:
                 return res
             groups: dict[str, list[dict]] = {}
             for it in items:
@@ -586,7 +643,8 @@ class Reporter:
                     if len(group) > 1:
                         transport.comment(number, comment_body(group[1:]))
                     res.created.append(number)
-                    index[key] = {"number": number, "last_comment": now}
+                    index[key] = {"number": number, "last_comment": now,
+                                  "inventory": self._attach_inventory(transport, number, first["machine"])}
                     writes += 1
                 else:
                     if now - float(entry.get("last_comment", 0)) < self.min_comment_sec:

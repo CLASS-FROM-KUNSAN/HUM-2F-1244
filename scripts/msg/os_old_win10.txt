@@ -1,0 +1,2 @@
+[i] 오래된 Windows 10 빌드입니다 — 막지 않고 호환 경로로 설치합니다.
+    (tar.exe·winget 이 없어도: Python 은 내장 .NET 압축 풀기로, git·gh·ffmpeg·Tailscale 은 직접 내려받기로)

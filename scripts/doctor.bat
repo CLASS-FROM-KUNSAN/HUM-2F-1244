@@ -1,4 +1,7 @@
 @echo off
+REM Windows version notice first (no Python needed). Never stops: older
+REM builds such as Windows 10 1607 (14393) install through compatible paths.
+if /i not "%~1"=="--json" call "%~dp0_os_check.bat"
 REM Environment check. Arguments are passed through (editor uses --json).
 REM Show the PowerShell execution policy check (done in _common.bat).
 set "SN_POLICY_SHOW=1"
@@ -20,6 +23,8 @@ if /i not "%~1"=="--json" (
     REM via UAC). Idempotent - does nothing once 'CABLE Output' exists. Not with
     REM --json: the timetable editor parses doctor output.
     "%PY%" -m syncnote.vbcable_fetch
+    REM VC++ runtime for transcription (installs the official Microsoft package if missing).
+    "%PY%" -m syncnote.vcredist
 )
 echo.
 pause

@@ -51,9 +51,9 @@ $u = [Uri]$Url
 if ($u.Scheme -ne 'https' -or ($AllowHosts -notcontains $u.Host)) {
     Say ('blocked host (not on allowlist): ' + $u.Host); exit 3
 }
-if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
-    Say 'tar.exe not found (needs Windows 10 1803 or newer)'; exit 5
-}
+# tar.exe only exists on Windows 10 1803+; 1607 LTSB (14393) / 1703 / 1709 extract with .NET instead.
+$haveTar = [bool](Get-Command tar -ErrorAction SilentlyContinue)
+. (Join-Path $PSScriptRoot '_expand_targz.ps1')
 
 $work = Join-Path $env:TEMP ('sn-pybootstrap-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
@@ -72,8 +72,18 @@ try {
 
     $stage = Join-Path $work 'x'
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    & tar -xf "$arc" -C "$stage"
-    if ($LASTEXITCODE -ne 0) { Say 'tar extract failed'; exit 6 }
+    $extracted = $false
+    if ($haveTar) {
+        & tar -xf "$arc" -C "$stage"
+        $extracted = ($LASTEXITCODE -eq 0)
+        if (-not $extracted) { Say 'tar.exe failed - retrying with the built-in .NET extractor' }
+    } else {
+        Say 'tar.exe not found (Windows 10 before 1803) - extracting with the built-in .NET extractor'
+    }
+    if (-not $extracted) {
+        try { $n = Expand-TarGz -Archive $arc -Into $stage; Say ('extracted ' + $n + ' files') }
+        catch { Say ('extract failed: ' + $_.Exception.Message); exit 6 }
+    }
 
     # install_only layout: <stage>\python\python.exe
     $srcDir = Join-Path $stage 'python'

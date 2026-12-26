@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from . import netssl
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RELEASES_API = "https://api.github.com/repos/GyanD/codexffmpeg/releases?per_page=100"
 RELEASE_TAG_API = "https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/{tag}"
@@ -172,7 +174,7 @@ class _GuardRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_GuardRedirect)
+_OPENER = netssl.build_opener(_GuardRedirect)
 _urlopen = _OPENER.open        # 네트워크 열기(파일 open 이 아님)
 
 
