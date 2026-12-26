@@ -100,3 +100,57 @@ def test_qt_window_builds_offscreen(tmp_path, monkeypatch):
     # 임시 config 로 관대 로드(없어도 기본값).
     rc = a.run(config_path=None, _exec=False)
     assert rc == 0
+
+
+# --- admin_window.ui (Qt Designer 로 편집하는 화면 파일) ---------------------------
+def _ui_tree():
+    import xml.etree.ElementTree as ET
+
+    return ET.parse(a.UI_FILE).getroot()
+
+
+def test_ui_file_has_every_widget_the_code_finds():
+    names = {w.get("name") for w in _ui_tree().iter("widget")}
+    assert set(a.REQUIRED_WIDGETS) <= names, set(a.REQUIRED_WIDGETS) - names
+    assert set(a.ACTION_BUTTONS) <= set(a.REQUIRED_WIDGETS)
+
+
+def test_ui_buttons_are_styled_by_kind_not_by_name():
+    kinds = {}
+    for w in _ui_tree().iter("widget"):
+        if w.get("class") == "QPushButton":
+            prop = next((p for p in w.iter("property") if p.get("name") == "kind"), None)
+            kinds[w.get("name")] = prop.findtext("string") if prop is not None else None
+    assert kinds["loginButton"] == "primary" and kinds["verifyButton"] == "primary"
+    assert kinds["secretButton"] == "danger" and kinds["cloudButton"] == "danger"   # 외부로 보내는 동작
+    assert all(kinds[n] == "ghost" for n in ("doctorButton", "stopButton", "clearButton", "copyButton"))
+    assert None not in kinds.values()
+
+
+def test_style_lives_in_the_ui_file_with_one_background():
+    root = _ui_tree()
+    qss = next(p for p in root.find("widget").findall("property") if p.get("name") == "styleSheet").findtext("string")
+    assert "background: #0f172a" in qss and 'QPushButton[kind="primary"]' in qss
+    src = (a.UI_FILE.parent / "admin_gui.py").read_text(encoding="utf-8")
+    assert "PRIMARY_QSS" not in src and "QGroupBox(" not in src     # 화면 조립은 코드에서 하지 않음
+
+
+def test_ui_file_is_packaged():
+    from pathlib import Path
+
+    toml = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"syncnote.alfred" = ["*.ui"]' in toml
+
+
+def test_controller_wires_running_state(monkeypatch):
+    import pytest
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    _app, ctl = a.build_window(None)
+    assert all(b.isEnabled() for b in ctl.action_buttons) and not ctl.stop_btn.isEnabled()
+    ctl._set_running(True)
+    assert not any(b.isEnabled() for b in ctl.action_buttons) and ctl.stop_btn.isEnabled()
+    assert ctl.pill.property("running") == "true" and "실행 중" in ctl.pill.text()
+    ctl.append("line\n")
+    assert ctl.log.toPlainText().endswith("line")
+    ctl.on_stop()                                   # 실행 중인 것이 없어도 안전

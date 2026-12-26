@@ -1,0 +1,768 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Alfred 관리 창. Qt Designer 로 열어 드래그 앤 드롭으로 배치·문구·색을 바꿀 수 있습니다:
+      pyside6-designer src/syncnote/alfred/admin_window.ui
+  위젯 objectName 은 admin_gui.py 가 찾는 이름이라 바꾸지 마세요
+  (pillLabel infoLabel sessionLabel stateLabel bannerLabel
+   copyProfileCheck profileEdit waitSpin loginButton accountEdit deviceEdit verifyButton
+   secretButton minutesSpin dryRunCheck cloudButton
+   doctorButton viewButton uploadButton settingsButton folderButton
+   stopButton clearButton copyButton logView).
+  꾸밈은 동적 속성으로 합니다(아래 styleSheet): 버튼 kind = primary | danger | ghost,
+  글자 role = title | hint | mono | section | pill | state | banner, pill 의 running, state 의 state.
+-->
+<ui version="4.0">
+ <class>AlfredAdmin</class>
+ <widget class="QMainWindow" name="AlfredAdmin">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>960</width>
+    <height>840</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>800</width>
+    <height>700</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>Alfred 관리 도구</string>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">
+/* 바탕: 어두운 남색 하나로 통일 — 글자색이 모두 이 바탕을 전제로 정해져 있습니다. */
+QMainWindow, QWidget#centralwidget { background: #0f172a; }
+QWidget { color: #e2e8f0; font-size: 10pt; }
+QToolTip { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; padding: 4px; }
+
+QLabel[role="title"]   { font-size: 17pt; font-weight: 700; color: #f8fafc; }
+QLabel[role="hint"]    { color: #94a3b8; }
+QLabel[role="mono"]    { color: #cbd5e1; font-family: Consolas, "Cascadia Mono", monospace; }
+QLabel[role="section"] { color: #93c5fd; font-weight: 600; }
+QLabel[role="pill"]    { border-radius: 11px; padding: 4px 12px; font-weight: 700;
+                         background: #14532d; color: #86efac; }
+QLabel[role="pill"][running="true"] { background: #78350f; color: #fcd34d; }
+QLabel[role="state"]   { font-weight: 700; color: #fca5a5; }
+QLabel[role="state"][state="ok"] { color: #86efac; }
+QLabel[role="banner"]  { background: #7f1d1d; color: #fecaca; border: 1px solid #b91c1c;
+                         border-radius: 8px; padding: 8px 10px; }
+
+QFrame#infoCard { background: #111827; border: 1px solid #1f2937; border-radius: 10px; }
+QFrame#infoCard QLabel { background: transparent; }
+
+QGroupBox { background: #111827; border: 1px solid #334155; border-radius: 10px;
+            margin-top: 14px; padding: 14px 10px 10px 10px; font-weight: 600; }
+QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 12px;
+                   padding: 0 6px; color: #93c5fd; }
+QGroupBox QLabel { background: transparent; font-weight: 400; }
+
+QLineEdit, QSpinBox { background: #0b1220; border: 1px solid #334155; border-radius: 6px;
+                      padding: 5px 7px; color: #e2e8f0; selection-background-color: #2563eb; }
+QLineEdit:focus, QSpinBox:focus { border-color: #3b82f6; }
+QLineEdit:disabled, QSpinBox:disabled { color: #64748b; }
+QCheckBox { spacing: 8px; background: transparent; font-weight: 400; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #64748b; border-radius: 4px;
+                       background: #0b1220; }
+QCheckBox::indicator:hover { border-color: #93c5fd; }
+QCheckBox::indicator:checked { background: #2563eb; border-color: #3b82f6; }
+QCheckBox::indicator:checked:disabled, QCheckBox::indicator:disabled { background: #1e293b; border-color: #334155; }
+
+QPushButton { min-height: 22px; }
+QPushButton[kind="primary"] { background: #2563eb; color: #ffffff; border: none; border-radius: 6px;
+                              padding: 9px 14px; font-weight: 700; }
+QPushButton[kind="primary"]:hover   { background: #1d4ed8; }
+QPushButton[kind="primary"]:pressed { background: #1e40af; }
+QPushButton[kind="danger"]  { background: #7c2d12; color: #fed7aa; border: 1px solid #c2410c;
+                              border-radius: 6px; padding: 9px 14px; font-weight: 700; }
+QPushButton[kind="danger"]:hover    { background: #9a3412; }
+QPushButton[kind="danger"]:pressed  { background: #7c2d12; border-color: #ea580c; }
+QPushButton[kind="ghost"]   { background: transparent; color: #cbd5e1; border: 1px solid #475569;
+                              border-radius: 6px; padding: 7px 12px; }
+QPushButton[kind="ghost"]:hover     { background: #1e293b; border-color: #64748b; }
+QPushButton:disabled { background: #1e293b; color: #64748b; border: 1px solid #334155; }
+
+QPlainTextEdit#logView { background: #020617; color: #d1fae5; border: 1px solid #1f2937;
+                         border-radius: 8px; padding: 6px;
+                         font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.5pt; }
+QScrollBar:vertical { background: #0b1220; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #334155; border-radius: 5px; min-height: 24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="rootLayout">
+    <property name="spacing">
+     <number>10</number>
+    </property>
+    <property name="leftMargin">
+     <number>16</number>
+    </property>
+    <property name="topMargin">
+     <number>14</number>
+    </property>
+    <property name="rightMargin">
+     <number>16</number>
+    </property>
+    <property name="bottomMargin">
+     <number>12</number>
+    </property>
+    <!-- 머리말: 제목 · 부제 · 상태 -->
+    <item>
+     <layout class="QHBoxLayout" name="headerLayout">
+      <item>
+       <layout class="QVBoxLayout" name="titleBlock">
+        <property name="spacing">
+         <number>2</number>
+        </property>
+        <item>
+         <widget class="QLabel" name="titleLabel">
+          <property name="text">
+           <string>Alfred 관리 도구</string>
+          </property>
+          <property name="role" stdset="0">
+           <string>title</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="subtitleLabel">
+          <property name="text">
+           <string>카메라 클라우드 녹화 운영 순서 — ① 로그인 → ② 세션 점검 → ③ 시크릿 → ④ 클라우드 실행</string>
+          </property>
+          <property name="role" stdset="0">
+           <string>hint</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <spacer name="headerSpacer">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>20</width>
+          <height>10</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item alignment="Qt::AlignVCenter">
+       <widget class="QLabel" name="pillLabel">
+        <property name="text">
+         <string>● 대기 중</string>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+        <property name="role" stdset="0">
+         <string>pill</string>
+        </property>
+        <property name="running" stdset="0">
+         <string>false</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <!-- 환경 정보 카드 -->
+    <item>
+     <widget class="QFrame" name="infoCard">
+      <property name="frameShape">
+       <enum>QFrame::NoFrame</enum>
+      </property>
+      <layout class="QVBoxLayout" name="infoLayout">
+       <property name="spacing">
+        <number>4</number>
+       </property>
+       <property name="leftMargin">
+        <number>12</number>
+       </property>
+       <property name="topMargin">
+        <number>10</number>
+       </property>
+       <property name="rightMargin">
+        <number>12</number>
+       </property>
+       <property name="bottomMargin">
+        <number>10</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="infoLabel">
+         <property name="text">
+          <string>레포 · 설정 · 데이터</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="role" stdset="0">
+          <string>hint</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="sessionLabel">
+         <property name="text">
+          <string>세션 파일</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="textInteractionFlags">
+          <set>Qt::TextSelectableByMouse</set>
+         </property>
+         <property name="role" stdset="0">
+          <string>mono</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="stateLabel">
+         <property name="text">
+          <string>● 세션 없음 — 먼저 ① ‘로그인 · 세션 저장’</string>
+         </property>
+         <property name="role" stdset="0">
+          <string>state</string>
+         </property>
+         <property name="state" stdset="0">
+          <string>missing</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <!-- 필수 설정이 비었을 때만 보이는 경고 -->
+    <item>
+     <widget class="QLabel" name="bannerLabel">
+      <property name="visible">
+       <bool>false</bool>
+      </property>
+      <property name="text">
+       <string>⚠ 필수 Alfred 설정이 비어 있습니다</string>
+      </property>
+      <property name="wordWrap">
+       <bool>true</bool>
+      </property>
+      <property name="role" stdset="0">
+       <string>banner</string>
+      </property>
+     </widget>
+    </item>
+    <!-- 단계 카드 2×2 -->
+    <item>
+     <layout class="QGridLayout" name="stepsLayout">
+      <property name="horizontalSpacing">
+       <number>12</number>
+      </property>
+      <property name="verticalSpacing">
+       <number>6</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QGroupBox" name="step1Box">
+        <property name="title">
+         <string>① 로그인 · 세션 저장</string>
+        </property>
+        <layout class="QGridLayout" name="step1Layout" columnstretch="0,1">
+         <property name="horizontalSpacing">
+          <number>10</number>
+         </property>
+         <property name="verticalSpacing">
+          <number>8</number>
+         </property>
+         <item row="0" column="0" colspan="2">
+          <widget class="QCheckBox" name="copyProfileCheck">
+           <property name="toolTip">
+            <string>켜짐: 실행 중인 Chrome 을 닫지 않고 프로필을 복사해 세션을 가져옵니다.
+꺼짐: Chrome 을 완전히 닫고 실제 프로필을 직접 엽니다(가장 확실).</string>
+           </property>
+           <property name="text">
+            <string>Chrome 안 닫고(프로필 복사)</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="profileLabel">
+           <property name="text">
+            <string>Chrome 프로필</string>
+           </property>
+           <property name="buddy">
+            <cstring>profileEdit</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QLineEdit" name="profileEdit">
+           <property name="toolTip">
+            <string>Chrome 서브프로필 이름(보통 Default).</string>
+           </property>
+           <property name="text">
+            <string>Default</string>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0">
+          <widget class="QLabel" name="waitLabel">
+           <property name="text">
+            <string>로그인 대기</string>
+           </property>
+           <property name="buddy">
+            <cstring>waitSpin</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <widget class="QSpinBox" name="waitSpin">
+           <property name="toolTip">
+            <string>브라우저를 띄우고 이 시간 뒤 세션을 자동 저장합니다.
+그 안에 카메라 라이브뷰가 보이게 하세요.</string>
+           </property>
+           <property name="suffix">
+            <string> 초</string>
+           </property>
+           <property name="minimum">
+            <number>10</number>
+           </property>
+           <property name="maximum">
+            <number>600</number>
+           </property>
+           <property name="value">
+            <number>45</number>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="0" colspan="2">
+          <widget class="QPushButton" name="loginButton">
+           <property name="toolTip">
+            <string>창 브라우저로 alfred.camera 를 열고, 지정 대기시간 뒤 세션을 저장합니다.</string>
+           </property>
+           <property name="text">
+            <string>▶  로그인 · 세션 저장</string>
+           </property>
+           <property name="kind" stdset="0">
+            <string>primary</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QGroupBox" name="step2Box">
+        <property name="title">
+         <string>② 세션 점검 (신원 게이트)</string>
+        </property>
+        <layout class="QGridLayout" name="step2Layout" columnstretch="0,1">
+         <property name="horizontalSpacing">
+          <number>10</number>
+         </property>
+         <property name="verticalSpacing">
+          <number>8</number>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="accountLabel">
+           <property name="text">
+            <string>기대 계정</string>
+           </property>
+           <property name="buddy">
+            <cstring>accountEdit</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLineEdit" name="accountEdit">
+           <property name="toolTip">
+            <string>기대 Alfred 계정(expect-account): 로그인 email 또는 appUserId. 세션과 정확히 같아야 통과.</string>
+           </property>
+           <property name="placeholderText">
+            <string>비우면 설정/환경변수 값 사용</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="deviceLabel">
+           <property name="text">
+            <string>기대 기기</string>
+           </property>
+           <property name="buddy">
+            <cstring>deviceEdit</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QLineEdit" name="deviceEdit">
+           <property name="toolTip">
+            <string>기대 기기 리소스 ID(expect-device, ac.viewer.device.resource). 정확히 같아야 통과.</string>
+           </property>
+           <property name="placeholderText">
+            <string>비우면 설정/환경변수 값 사용</string>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0" colspan="2">
+          <widget class="QLabel" name="verifyHint">
+           <property name="text">
+            <string>저장된 세션이 지정한 계정·기기와 정확히 같은지 봅니다(ID 는 마스킹).</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="role" stdset="0">
+            <string>hint</string>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="0" colspan="2">
+          <widget class="QPushButton" name="verifyButton">
+           <property name="toolTip">
+            <string>저장된 세션이 지정한 계정/기기인지 정확 일치로 검증합니다(ID 는 마스킹).</string>
+           </property>
+           <property name="text">
+            <string>▶  세션 점검</string>
+           </property>
+           <property name="kind" stdset="0">
+            <string>primary</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QGroupBox" name="step3Box">
+        <property name="title">
+         <string>③ 세션 → GitHub 시크릿</string>
+        </property>
+        <layout class="QVBoxLayout" name="step3Layout">
+         <property name="spacing">
+          <number>8</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="secretHint">
+           <property name="text">
+            <string>저장한 세션을 base64 로 ALFRED_SESSION_B64 시크릿에 올립니다. 값은 창에 보이지 않습니다. 외부로 보내는 동작이라 확인을 한 번 더 묻습니다.</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="role" stdset="0">
+            <string>hint</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="step3Spacer">
+           <property name="orientation">
+            <enum>Qt::Vertical</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>10</width>
+             <height>4</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="secretButton">
+           <property name="toolTip">
+            <string>gh 로 세션 시크릿을 설정합니다(외부 전송 — 확인 후 실행).</string>
+           </property>
+           <property name="text">
+            <string>↥  시크릿 업로드</string>
+           </property>
+           <property name="kind" stdset="0">
+            <string>danger</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QGroupBox" name="step4Box">
+        <property name="title">
+         <string>④ 클라우드 녹화 실행 (gh workflow)</string>
+        </property>
+        <layout class="QGridLayout" name="step4Layout" columnstretch="0,1">
+         <property name="horizontalSpacing">
+          <number>10</number>
+         </property>
+         <property name="verticalSpacing">
+          <number>8</number>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="minutesLabel">
+           <property name="text">
+            <string>녹화 길이</string>
+           </property>
+           <property name="buddy">
+            <cstring>minutesSpin</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QSpinBox" name="minutesSpin">
+           <property name="suffix">
+            <string> 분</string>
+           </property>
+           <property name="minimum">
+            <number>1</number>
+           </property>
+           <property name="maximum">
+            <number>350</number>
+           </property>
+           <property name="value">
+            <number>2</number>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0" colspan="2">
+          <widget class="QCheckBox" name="dryRunCheck">
+           <property name="toolTip">
+            <string>켜짐: 녹화만(릴리스 업로드 안 함).  꺼짐: 실제 업로드(확인 후 실행).</string>
+           </property>
+           <property name="text">
+            <string>dry-run (업로드 안 함)</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0" colspan="2">
+          <widget class="QPushButton" name="cloudButton">
+           <property name="toolTip">
+            <string>GitHub Actions 워크플로를 수동 실행합니다.</string>
+           </property>
+           <property name="text">
+            <string>☁  클라우드 녹화 실행</string>
+           </property>
+           <property name="kind" stdset="0">
+            <string>danger</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <!-- 보조 동작 -->
+    <item>
+     <layout class="QHBoxLayout" name="utilLayout">
+      <property name="spacing">
+       <number>8</number>
+      </property>
+      <item>
+       <widget class="QPushButton" name="doctorButton">
+        <property name="toolTip">
+         <string>Alfred 설정·전제조건을 점검합니다.</string>
+        </property>
+        <property name="text">
+         <string>점검(doctor)</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="viewButton">
+        <property name="toolTip">
+         <string>저장된 세션으로 라이브뷰를 잠깐 엽니다(로컬 확인).</string>
+        </property>
+        <property name="text">
+         <string>라이브뷰</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="uploadButton">
+        <property name="toolTip">
+         <string>쌓인 녹화 조각을 릴리스로 올립니다(dry-run 반영).</string>
+        </property>
+        <property name="text">
+         <string>조각 업로드</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="settingsButton">
+        <property name="toolTip">
+         <string>config.toml 설정 편집기(필수 Alfred 설정 포함)를 엽니다.</string>
+        </property>
+        <property name="text">
+         <string>설정 편집기</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="folderButton">
+        <property name="toolTip">
+         <string>세션 파일이 있는 폴더를 탐색기로 엽니다.</string>
+        </property>
+        <property name="text">
+         <string>세션 폴더</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="utilSpacer">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>20</width>
+          <height>10</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+     </layout>
+    </item>
+    <!-- 로그 도구줄 -->
+    <item>
+     <layout class="QHBoxLayout" name="logBar">
+      <property name="spacing">
+       <number>8</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="logTitle">
+        <property name="text">
+         <string>실행 로그</string>
+        </property>
+        <property name="role" stdset="0">
+         <string>section</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="logSpacer">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>20</width>
+          <height>10</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QPushButton" name="stopButton">
+        <property name="enabled">
+         <bool>false</bool>
+        </property>
+        <property name="toolTip">
+         <string>실행 중인 작업을 멈춥니다.</string>
+        </property>
+        <property name="text">
+         <string>■ 중지</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="clearButton">
+        <property name="toolTip">
+         <string>로그를 비웁니다.</string>
+        </property>
+        <property name="text">
+         <string>지우기</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="copyButton">
+        <property name="toolTip">
+         <string>로그를 클립보드에 복사합니다.</string>
+        </property>
+        <property name="text">
+         <string>복사</string>
+        </property>
+        <property name="kind" stdset="0">
+         <string>ghost</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <!-- 로그 -->
+    <item>
+     <widget class="QPlainTextEdit" name="logView">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>1</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="readOnly">
+       <bool>true</bool>
+      </property>
+      <property name="placeholderText">
+       <string>여기에 실행 로그가 실시간으로 표시됩니다. 위 단계 버튼을 눌러 시작하세요.</string>
+      </property>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <tabstops>
+  <tabstop>copyProfileCheck</tabstop>
+  <tabstop>profileEdit</tabstop>
+  <tabstop>waitSpin</tabstop>
+  <tabstop>loginButton</tabstop>
+  <tabstop>accountEdit</tabstop>
+  <tabstop>deviceEdit</tabstop>
+  <tabstop>verifyButton</tabstop>
+  <tabstop>secretButton</tabstop>
+  <tabstop>minutesSpin</tabstop>
+  <tabstop>dryRunCheck</tabstop>
+  <tabstop>cloudButton</tabstop>
+  <tabstop>doctorButton</tabstop>
+  <tabstop>viewButton</tabstop>
+  <tabstop>uploadButton</tabstop>
+  <tabstop>settingsButton</tabstop>
+  <tabstop>folderButton</tabstop>
+  <tabstop>stopButton</tabstop>
+  <tabstop>clearButton</tabstop>
+  <tabstop>copyButton</tabstop>
+  <tabstop>logView</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

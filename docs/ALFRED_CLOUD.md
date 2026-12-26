@@ -37,6 +37,11 @@ GitHub Actions (수업시간 cron, ≤6h):
 PySide6 가 필요합니다(없으면 설치 안내). 시작 시 **필수 Alfred 설정(expect_account/expect_device)**
 이 비어 있으면 배너로 알리고 [설정 편집기 열기] 로 채우게 합니다.
 
+화면은 `src/syncnote/alfred/admin_window.ui` 입니다(배치·문구·색·스타일 전부). `pyside6-designer` 로 열어
+드래그 앤 드롭으로 바꿀 수 있고, 위젯 이름만 그대로 두면 됩니다(`admin_gui.py` 는 동작만 연결).
+버튼 색은 이름이 아니라 동적 속성 `kind`(primary·danger·ghost)로 정합니다. Qt 6 가 뜨지 않는 Windows 10
+1703 전 빌드에서는 창 대신 같은 일을 하는 명령을 안내합니다.
+
 > Alfred 설정(`viewer_url`·`backend`·`expect_account`·`expect_device` 등)은 **설정 편집기**
 > (`scripts\timetable_edit.bat`)와 **config.example.toml** 에서 관리합니다. `enabled=true` 면
 > `expect_account`/`expect_device` 는 **필수**(doctor 경고 + 클라우드는 `verify-session --require`

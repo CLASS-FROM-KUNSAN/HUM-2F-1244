@@ -7,8 +7,10 @@ scripts/alfred_admin.bat 로 실행합니다(관리자 권한 원칙, best-effor
 PySide6 는 run() 안에서만 import 합니다 — 아래 순수 헬퍼(명령 조립·환경)는 Qt 없이 테스트됩니다.
 시크릿 값은 창에 뜨지 않습니다(session-secret/gh 가 stdin 처리). 신원 ID 는 verify-session 이 마스킹.
 
-UX: 운영 순서를 따르는 단계(Step) 카드 + 시각적 계층(주요/보조/위험) + 실시간 상태·타임스탬프
-로그 + 위험 동작 확인창 + 툴팁.
+화면 배치·문구·색은 admin_window.ui(Qt Designer 로 편집: pyside6-designer src/syncnote/alfred/admin_window.ui),
+이 파일은 동작(버튼 연결·하위프로세스·로그·확인창)만 맡습니다 — timetable/course_dialog.ui 와 같은 방식.
+UX: 운영 순서를 따르는 단계 카드 2×2 + 시각적 계층(주요/보조/위험) + 실시간 상태·타임스탬프 로그 +
+위험 동작 확인창 + 툴팁. 어두운 바탕 하나로 색을 통일(예전엔 바탕 없이 옅은 글자색이라 밝은 테마에서 안 보였음).
 """
 
 from __future__ import annotations
@@ -124,237 +126,122 @@ def _load_config(config_path: str | None):
     return ac, session_path, repo, cfg_display, str(cfg.data_dir)
 
 
-PRIMARY_QSS = """
-QPushButton#primary {
-    background:#2563eb; color:white; border:none; border-radius:6px;
-    padding:9px 14px; font-weight:bold;
-}
-QPushButton#primary:hover { background:#1d4ed8; }
-QPushButton#primary:disabled { background:#334155; color:#94a3b8; }
-QPushButton#danger {
-    background:#7c2d12; color:#fed7aa; border:1px solid #c2410c; border-radius:6px;
-    padding:9px 14px; font-weight:bold;
-}
-QPushButton#danger:hover { background:#9a3412; }
-QPushButton#danger:disabled { background:#334155; color:#94a3b8; border-color:#475569; }
-QPushButton#ghost {
-    background:transparent; color:#cbd5e1; border:1px solid #475569; border-radius:6px;
-    padding:7px 10px;
-}
-QPushButton#ghost:hover { background:#1e293b; }
-QGroupBox { border:1px solid #334155; border-radius:8px; margin-top:10px; padding:8px; }
-QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 4px; color:#93c5fd; }
-#pill { border-radius:10px; padding:3px 10px; font-weight:bold; }
-#hint { color:#94a3b8; }
-"""
+UI_FILE = Path(__file__).with_name("admin_window.ui")
+
+# admin_window.ui 에서 찾는 위젯. 이름을 바꾸면 창이 동작하지 않습니다(테스트가 확인).
+REQUIRED_WIDGETS = (
+    "pillLabel", "infoLabel", "sessionLabel", "stateLabel", "bannerLabel",
+    "copyProfileCheck", "profileEdit", "waitSpin", "loginButton",
+    "accountEdit", "deviceEdit", "verifyButton", "secretButton",
+    "minutesSpin", "dryRunCheck", "cloudButton",
+    "doctorButton", "viewButton", "uploadButton", "settingsButton", "folderButton",
+    "stopButton", "clearButton", "copyButton", "logView",
+)
+# 실행 중에는 막는 버튼(중지·지우기·복사는 늘 누를 수 있음)
+ACTION_BUTTONS = ("loginButton", "verifyButton", "secretButton", "cloudButton",
+                  "doctorButton", "viewButton", "uploadButton", "settingsButton", "folderButton")
 
 
-def run(config_path: str | None = None, *, _exec: bool = True) -> int:  # noqa: C901, PLR0915
-    # 단일 창 조립(_exec=False 는 테스트 스모크 — 창만 만들고 반환)
+def load_window(parent=None):
+    """admin_window.ui → QMainWindow. Qt 장치(QFile)로 바이트를 그대로 넘깁니다(텍스트 디코딩 없음)."""
+    from PySide6.QtCore import QFile, QIODevice
+    from PySide6.QtUiTools import QUiLoader
+
+    ui_file = QFile(str(UI_FILE))
+    if not ui_file.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise FileNotFoundError(UI_FILE)
+    try:
+        w = QUiLoader().load(ui_file, parent)
+    finally:
+        ui_file.close()
+    if w is None:
+        raise RuntimeError(f"{UI_FILE.name} 를 불러오지 못했습니다")
+    return w
+
+
+def _restyle(widget, **props) -> None:
+    """동적 속성(role·state·running …)을 바꾸고 스타일을 다시 입힘 — .ui 의 styleSheet 가 이 속성으로 꾸밈."""
+    for k, v in props.items():
+        widget.setProperty(k, v)
+    st = widget.style()
+    st.unpolish(widget)
+    st.polish(widget)
+
+
+def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
+    """(QApplication, 컨트롤러). 배치·문구·색은 admin_window.ui, 여기서는 동작만 연결합니다."""
     import time
 
     from PySide6.QtCore import QProcess, Qt
-    from PySide6.QtGui import QFont, QGuiApplication
+    from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import (
         QApplication,
         QCheckBox,
-        QGridLayout,
-        QGroupBox,
-        QHBoxLayout,
         QLabel,
         QLineEdit,
-        QMainWindow,
         QMessageBox,
         QPlainTextEdit,
         QPushButton,
         QSpinBox,
-        QVBoxLayout,
-        QWidget,
     )
 
     ac, session_path, repo, cfg_display, data_dir = _load_config(config_path)
     env = child_env()
+    app = QApplication.instance() or QApplication(sys.argv)
 
-    class Window(QMainWindow):
+    class Controller:
         def __init__(self) -> None:
-            super().__init__()
-            self.setWindowTitle("Alfred 관리 도구")
-            self.setMinimumSize(760, 640)
-            self.resize(900, 780)
-            self.setStyleSheet(PRIMARY_QSS)
+            self.win = load_window()
+            self.win._controller = self        # 창이 살아 있는 동안 컨트롤러도(시그널 연결 유지)
+            missing_w = [n for n in REQUIRED_WIDGETS if self.win.findChild(object, n) is None]
+            if missing_w:
+                raise RuntimeError(f"{UI_FILE.name} 에 위젯이 없습니다: {', '.join(missing_w)}")
+            f = self.win.findChild
+            self.pill: QLabel = f(QLabel, "pillLabel")
+            self.copy_cb: QCheckBox = f(QCheckBox, "copyProfileCheck")
+            self.profile_edit: QLineEdit = f(QLineEdit, "profileEdit")
+            self.wait_spin: QSpinBox = f(QSpinBox, "waitSpin")
+            self.acc_edit: QLineEdit = f(QLineEdit, "accountEdit")
+            self.dev_edit: QLineEdit = f(QLineEdit, "deviceEdit")
+            self.min_spin: QSpinBox = f(QSpinBox, "minutesSpin")
+            self.dry_cb: QCheckBox = f(QCheckBox, "dryRunCheck")
+            self.stop_btn: QPushButton = f(QPushButton, "stopButton")
+            self.log: QPlainTextEdit = f(QPlainTextEdit, "logView")
+            self.action_buttons = [f(QPushButton, n) for n in ACTION_BUTTONS]
             self.proc: QProcess | None = None
             self.started_at = 0.0
-            self.action_buttons: list[QPushButton] = []
-            central = QWidget()
-            self.setCentralWidget(central)
-            root = QVBoxLayout(central)
-            root.setContentsMargins(14, 12, 14, 10)
-            root.setSpacing(9)
 
-            # --- 헤더: 제목 + 상태 pill ---
-            head = QHBoxLayout()
-            title = QLabel("Alfred 관리 도구")
-            tf = title.font()
-            tf.setPointSize(tf.pointSize() + 4)
-            tf.setBold(True)
-            title.setFont(tf)
-            head.addWidget(title)
-            head.addStretch(1)
-            self.pill = QLabel()
-            self.pill.setObjectName("pill")
-            head.addWidget(self.pill)
-            root.addLayout(head)
-
-            # --- 정보 / 세션 상태 ---
+            # 실행 환경에 따라 바뀌는 글자
+            f(QLabel, "infoLabel").setText(
+                f"레포 {repo or '(미설정)'}   ·   설정 {cfg_display}   ·   데이터 {data_dir}")
+            f(QLabel, "sessionLabel").setText(f"세션 파일  {session_path}")
             exists = session_path.exists()
-            info = QLabel(f"레포 {repo or '(미설정)'}   ·   설정 {cfg_display}   ·   데이터 {data_dir}")
-            info.setObjectName("hint")
-            info.setWordWrap(True)
-            root.addWidget(info)
-            sess = QLabel(f"세션 파일  {session_path}")
-            sess.setObjectName("hint")
-            sess.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            root.addWidget(sess)
-            state = QLabel("● 세션 있음 — 바로 점검 · 업로드 가능" if exists
-                           else "● 세션 없음 — 먼저 1단계 ‘로그인 · 세션 저장’")
-            state.setStyleSheet("color:%s; font-weight:bold;"
-                                % ("#86efac" if exists else "#fca5a5"))
-            root.addWidget(state)
-
+            state = f(QLabel, "stateLabel")
+            state.setText("● 세션 있음 — 바로 점검 · 업로드 가능" if exists
+                          else "● 세션 없음 — 먼저 ① ‘로그인 · 세션 저장’")
+            _restyle(state, state="ok" if exists else "missing")
             miss = required_missing(ac)
+            banner = f(QLabel, "bannerLabel")
             if miss:
-                banner = QLabel("⚠ 필수 Alfred 설정이 비어 있습니다: alfred."
-                                + ", alfred.".join(miss)
-                                + "   →   아래 ‘설정 편집기’로 채우세요(엉뚱한 카메라 수집 방지).")
-                banner.setStyleSheet("background:#7f1d1d; color:#fecaca; "
-                                     "border-radius:6px; padding:8px;")
-                banner.setWordWrap(True)
-                root.addWidget(banner)
+                banner.setText("⚠ 필수 Alfred 설정이 비어 있습니다: alfred." + ", alfred.".join(miss)
+                               + "   →   아래 ‘설정 편집기’로 채우세요(엉뚱한 카메라 수집 방지).")
+            banner.setVisible(bool(miss))
+            self.acc_edit.setText(ac.expect_account)
+            self.dev_edit.setText(ac.expect_device)
 
-            # --- 1단계: 로그인 · 세션 저장 ---
-            s1 = QGroupBox("1단계 · 로그인 · 세션 저장")
-            g1 = QGridLayout(s1)
-            self.copy_cb = QCheckBox("Chrome 안 닫고(프로필 복사)")
-            self.copy_cb.setChecked(True)
-            self.copy_cb.setToolTip("켜짐: 실행 중인 Chrome 을 닫지 않고 프로필을 복사해 세션을 가져옵니다.\n"
-                                    "꺼짐: Chrome 을 완전히 닫고 실제 프로필을 직접 엽니다(가장 확실).")
-            self.profile_edit = QLineEdit("Default")
-            self.profile_edit.setToolTip("Chrome 서브프로필 이름(보통 Default).")
-            self.wait_spin = QSpinBox()
-            self.wait_spin.setRange(10, 600)
-            self.wait_spin.setValue(45)
-            self.wait_spin.setSuffix(" 초")
-            self.wait_spin.setToolTip("브라우저를 띄우고 이 시간 뒤 세션을 자동 저장합니다.\n"
-                                      "그 안에 카메라 라이브뷰가 보이게 하세요.")
-            g1.addWidget(self.copy_cb, 0, 0, 1, 2)
-            g1.addWidget(QLabel("Chrome 프로필"), 1, 0)
-            g1.addWidget(self.profile_edit, 1, 1)
-            g1.addWidget(QLabel("로그인 대기"), 2, 0)
-            g1.addWidget(self.wait_spin, 2, 1)
-            g1.addWidget(self._primary("▶  로그인 · 세션 저장", self.on_login,
-                         "창 브라우저로 alfred.camera 를 열고, 지정 대기시간 뒤 세션을 저장합니다."),
-                         0, 2, 3, 1)
-            g1.setColumnStretch(1, 1)
-            root.addWidget(s1)
-
-            # --- 2단계: 세션 점검(신원 게이트) ---
-            s2 = QGroupBox("2단계 · 세션 점검(신원 게이트)")
-            g2 = QGridLayout(s2)
-            self.acc_edit = QLineEdit(ac.expect_account)
-            self.acc_edit.setPlaceholderText("비우면 설정/환경변수 값 사용")
-            self.acc_edit.setToolTip("기대 Alfred 계정: 로그인 email 또는 appUserId. 세션과 정확히 같아야 통과.")
-            self.dev_edit = QLineEdit(ac.expect_device)
-            self.dev_edit.setPlaceholderText("비우면 설정/환경변수 값 사용")
-            self.dev_edit.setToolTip("기대 기기 리소스 ID(ac.viewer.device.resource). 정확히 같아야 통과.")
-            g2.addWidget(QLabel("expect-account"), 0, 0)
-            g2.addWidget(self.acc_edit, 0, 1)
-            g2.addWidget(QLabel("expect-device"), 1, 0)
-            g2.addWidget(self.dev_edit, 1, 1)
-            g2.addWidget(self._primary("▶  세션 점검", self.on_verify,
-                         "저장된 세션이 지정한 계정/기기인지 정확 일치로 검증합니다(ID 는 마스킹)."),
-                         0, 2, 2, 1)
-            g2.setColumnStretch(1, 1)
-            root.addWidget(s2)
-
-            # --- 3단계: 시크릿 업로드(외부 전송 — 위험색) ---
-            s3 = QGroupBox("3단계 · 세션을 GitHub 시크릿으로")
-            h3 = QHBoxLayout(s3)
-            t3 = QLabel("저장한 세션을 base64 로 ALFRED_SESSION_B64 시크릿에 올립니다(값은 창에 안 보임).")
-            t3.setObjectName("hint")
-            t3.setWordWrap(True)
-            h3.addWidget(t3, 1)
-            h3.addWidget(self._danger("↥  시크릿 업로드", self.on_secret,
-                         "gh 로 세션 시크릿을 설정합니다(외부 전송 — 확인 후 실행)."))
-            root.addWidget(s3)
-
-            # --- 4단계: 클라우드 녹화 실행(외부 — 위험색) ---
-            s4 = QGroupBox("4단계 · 클라우드 녹화 실행(gh workflow)")
-            g4 = QGridLayout(s4)
-            self.min_spin = QSpinBox()
-            self.min_spin.setRange(1, 350)
-            self.min_spin.setValue(2)
-            self.min_spin.setSuffix(" 분")
-            self.dry_cb = QCheckBox("dry-run(업로드 안 함)")
-            self.dry_cb.setChecked(True)
-            self.dry_cb.setToolTip("켜짐: 녹화만(릴리스 업로드 안 함).  꺼짐: 실제 업로드.")
-            g4.addWidget(QLabel("녹화 길이"), 0, 0)
-            g4.addWidget(self.min_spin, 0, 1)
-            g4.addWidget(self.dry_cb, 0, 2)
-            g4.addWidget(self._danger("☁  클라우드 녹화 실행", self.on_cloud,
-                         "GitHub Actions 워크플로를 수동 실행합니다."), 0, 3)
-            g4.setColumnStretch(1, 1)
-            root.addWidget(s4)
-
-            # --- 보조 동작 ---
-            util = QHBoxLayout()
-            for label, slot, tip in (
-                ("점검(doctor)", self.on_doctor, "Alfred 설정·전제조건을 점검합니다."),
-                ("라이브뷰", self.on_view, "저장된 세션으로 라이브뷰를 잠깐 엽니다(로컬 확인)."),
-                ("조각 업로드", self.on_upload, "쌓인 녹화 조각을 릴리스로 올립니다(dry-run 반영)."),
-                ("설정 편집기", self.on_settings, "config.toml 설정 편집기(필수 Alfred 설정 포함)를 엽니다."),
-                ("세션 폴더", self.on_folder, "세션 파일이 있는 폴더를 탐색기로 엽니다."),
+            for b in [*self.action_buttons, self.stop_btn, f(QPushButton, "clearButton"),
+                      f(QPushButton, "copyButton")]:
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+            for name, slot in (
+                ("loginButton", self.on_login), ("verifyButton", self.on_verify),
+                ("secretButton", self.on_secret), ("cloudButton", self.on_cloud),
+                ("doctorButton", self.on_doctor), ("viewButton", self.on_view),
+                ("uploadButton", self.on_upload), ("settingsButton", self.on_settings),
+                ("folderButton", self.on_folder), ("stopButton", self.on_stop),
+                ("clearButton", self.log.clear), ("copyButton", self._copy_log),
             ):
-                util.addWidget(self._ghost(label, slot, tip))
-            root.addLayout(util)
-
-            # --- 로그 툴바 + 로그창 ---
-            bar = QHBoxLayout()
-            bar.addWidget(QLabel("실행 로그"))
-            bar.addStretch(1)
-            self.stop_btn = self._ghost("■ 중지", self.on_stop, "실행 중인 작업을 멈춥니다.", track=False)
-            self.stop_btn.setEnabled(False)
-            bar.addWidget(self.stop_btn)
-            bar.addWidget(self._ghost("지우기", lambda: self.log.clear(), "로그를 비웁니다.", track=False))
-            bar.addWidget(self._ghost("복사", self._copy_log, "로그를 클립보드에 복사합니다.", track=False))
-            root.addLayout(bar)
-            self.log = QPlainTextEdit()
-            self.log.setReadOnly(True)
-            self.log.setFont(QFont("Consolas"))
-            self.log.setPlaceholderText(
-                "여기에 실행 로그가 실시간으로 표시됩니다. 위 단계 버튼을 눌러 시작하세요.")
-            root.addWidget(self.log, 1)
-
+                f(QPushButton, name).clicked.connect(slot)
             self._set_running(False)
-
-        # -- 위젯 생성 보조 ----------------------------------------------
-        def _mk(self, label: str, slot, tip: str, kind: str, *, track: bool = True):
-            b = QPushButton(label)
-            b.setObjectName(kind)
-            b.setToolTip(tip)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(slot)
-            if track:
-                self.action_buttons.append(b)
-            return b
-
-        def _primary(self, label, slot, tip):
-            return self._mk(label, slot, tip, "primary")
-
-        def _danger(self, label, slot, tip):
-            return self._mk(label, slot, tip, "danger")
-
-        def _ghost(self, label, slot, tip, *, track=True):
-            return self._mk(label, slot, tip, "ghost", track=track)
 
         # -- 상태/로그 ----------------------------------------------------
         def append(self, text: str) -> None:
@@ -367,17 +254,12 @@ def run(config_path: str | None = None, *, _exec: bool = True) -> int:  # noqa: 
             for b in self.action_buttons:
                 b.setEnabled(not running)
             self.stop_btn.setEnabled(running)
-            if running:
-                self.pill.setText("● 실행 중…")
-                self.pill.setStyleSheet("background:#78350f; color:#fcd34d;")
-            else:
-                self.pill.setText("● 대기 중")
-                self.pill.setStyleSheet("background:#14532d; color:#86efac;")
+            self.pill.setText("● 실행 중…" if running else "● 대기 중")
+            _restyle(self.pill, running="true" if running else "false")
 
         def _confirm(self, text: str) -> bool:
-            btn = QMessageBox.question(self, "확인", text,
-                                       QMessageBox.StandardButton.Yes
-                                       | QMessageBox.StandardButton.No)
+            btn = QMessageBox.question(self.win, "확인", text,
+                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             return btn == QMessageBox.StandardButton.Yes
 
         # -- 실행 ---------------------------------------------------------
@@ -388,7 +270,7 @@ def run(config_path: str | None = None, *, _exec: bool = True) -> int:  # noqa: 
             self.started_at = time.monotonic()
             self.append(f"\n──[{time.strftime('%H:%M:%S')}] {title}")
             self.append("    $ " + " ".join(argv))
-            proc = QProcess(self)
+            proc = QProcess(self.win)
             proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
             penv = proc.processEnvironment()
             for k, v in env.items():
@@ -475,9 +357,13 @@ def run(config_path: str | None = None, *, _exec: bool = True) -> int:  # noqa: 
             else:
                 self.append(f"[관리] 폴더: {folder}")
 
-    app = QApplication.instance() or QApplication(sys.argv)
-    win = Window()
-    win.show()
+    return app, Controller()
+
+
+def run(config_path: str | None = None, *, _exec: bool = True) -> int:
+    # _exec=False 는 테스트 스모크 — 창만 만들고 반환
+    app, ctl = build_window(config_path)
+    ctl.win.show()
     if not _exec:
         return 0
     return app.exec()
