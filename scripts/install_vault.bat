@@ -16,6 +16,8 @@ REM if VeraCrypt is already present. Run this once per classroom PC during setup
 call "%~dp0_common.bat"
 REM VeraCrypt install step for scripts a person runs (no-op once installed).
 call "%~dp0_vault_step.bat"
+REM Tailscale recovery install (no-op once installed; deferred while recording).
+call "%~dp0_ts_step.bat"
 REM The step above did the install; this only prints the result.
 "%PY%" -m syncnote.vault
 echo.

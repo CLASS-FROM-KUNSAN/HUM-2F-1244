@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -363,7 +364,11 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
                       as_root: bool | None = None, sudo_ok: bool | None = None,
                       timeout: int = 900, find=_find, fetch_json=_fetch_json,
                       fetch_text=_fetch_text, download=_download, verify=_verify,
-                      run=_run) -> InstallResult:
+                      run=_run, catalog=None, os_release: dict | None = None) -> InstallResult:
+    from . import ts_catalog
+
+    if catalog is None:
+        catalog = ts_catalog.load
     global _install_tried
     exe = find()
     if exe:
@@ -422,6 +427,35 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
         log.warning("tarball 로 실행 파일만 깔았습니다 — tailscaled 서비스는 따로 켜야 합니다")
         return done(method)
 
+    def distro_repo(rec, source: str) -> InstallResult | None:
+        from . import ts_catalog
+
+        attempts.append(Attempt("distro-repo", False, f"{rec.id} ({rec.family}, {source})"))
+        if not need_root():
+            attempts[-1].detail += " (root·암호 없는 sudo 없음)"
+            return None
+        key_file = list_file = ""
+        if rec.family == "apt":
+            key_file, list_file = str(work / "tailscale.key"), str(work / "tailscale.list")
+            if not (download(rec.key_url, Path(key_file), 60) and download(rec.repo_url, Path(list_file), 60)):
+                attempts[-1].detail += " (키·목록 못 받음)"
+                return None
+            # 목록이 가리키는 곳은 Tailscale 배포 서버뿐이어야 함
+            urls = re.findall(r"https?://[^\s\]]+", Path(list_file).read_text(encoding="utf-8", errors="replace"))
+            if not urls or any(not u.startswith(PKGS) for u in urls):
+                attempts[-1].detail += " (목록이 다른 서버를 가리킴)"
+                return None
+        pre = [] if as_root else ["sudo", "-n"]
+        for cmd in ts_catalog.recipe_commands(rec, key_file=key_file, list_file=list_file):
+            code = run(pre + cmd, timeout)
+            if code != 0 and cmd[:3] == ["dnf", "config-manager", "--add-repo"]:
+                # 페이지는 dnf4 문법 — dnf5(Fedora 41+)는 addrepo --from-repofile=
+                code = run(pre + ["dnf", "config-manager", "addrepo", f"--from-repofile={cmd[3]}"], timeout)
+            if code != 0 and cmd[0] != "systemctl":
+                attempts[-1].detail += f" ({' '.join(cmd[:3])} 종료 {code})"
+                break
+        return done("distro-repo")
+
     def official(method: str, name: str, work: Path) -> InstallResult | None:
         url = PKGS + name
         dest = work / name
@@ -458,6 +492,11 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
             index = fetch_json(PKGS + "?mode=json", 60) or {}
         except Exception as exc:  # noqa: BLE001
             attempts.append(Attempt("official-index", False, str(exc)))
+        cat = None
+        if not index:
+            # 색인 주소가 막히면 배포 페이지 링크로(살아 있는 페이지 → 저장소 사본)
+            cat = catalog()
+            index = cat.index() if cat is not None else {}
         if system == "Windows":
             msi = (index.get("MSIs") or {}).get(arch)
             if msi and (r := official("official-msi", msi, work)):
@@ -470,6 +509,14 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
             if pkg and (r := official("official-pkg", pkg, work)):
                 return r
         elif system == "Linux":
+            # 2-a) 이 배포판의 공식 저장소 — 배포 페이지의 배포판별 명령을 정규화한 레시피(ts_catalog)
+            cat = cat or catalog()
+            osr = ts_catalog.read_os_release() if os_release is None else os_release
+            rec = None
+            if cat is not None:
+                rec = next((x for t in ts_catalog.linux_targets(osr) if (x := cat.recipe(t))), None)
+            if rec is not None and (r := distro_repo(rec, cat.source)):
+                return r
             attempts.append(Attempt("official-script", False, INSTALL_SH))
             if need_root():
                 script = work / "install.sh"
@@ -541,11 +588,53 @@ def pack_vendor(src: Path, out_dir: Path | None = None, volume: str = "16m") -> 
     return sorted(out_dir.glob(f"{src.stem}.7z.[0-9][0-9][0-9]"))
 
 
+def _live_capture() -> str:
+    """라이브(검증된) 녹화·중계가 있으면 그 라벨 — VeraCrypt·VB-CABLE 설치 게이트와 같은 판정."""
+    try:
+        from ..vault import live_capture
+        return live_capture()
+    except Exception:  # noqa: BLE001 — 확인 실패가 설치를 영원히 막지 않게
+        return ""
+
+
+def _can_install_unattended(system: str) -> bool:
+    """사람이 없는 실행(작업 스케줄러): 묻지 않고 설치할 수 있을 때만 — UAC·암호 sudo 창으로 멈추지 않게."""
+    if _is_admin():
+        return True
+    return system != "Windows" and _sudo_ok()
+
+
+def print_catalog() -> int:
+    from . import ts_catalog
+
+    cat = ts_catalog.load()
+    if cat is None:
+        print("배포 페이지도 저장소 사본도 읽지 못했습니다.")
+        return 1
+    idx = cat.index()
+    print(f"출처: {cat.source}  (구획 {len(cat.sections)}개)")
+    print("Windows MSI :", ", ".join(f"{k}={v}" for k, v in idx.get("MSIs", {}).items()))
+    print("Windows EXE :", ", ".join(idx.get("Exes", [])))
+    print("macOS       :", (idx.get("MacZips") or {}).get("universal-package", "-"))
+    print("Android     :", (idx.get("APKs") or {}).get("universal", "-"), "(이 프로그램은 설치하지 않음)")
+    print("Linux 정적  :", ", ".join(f"{k}={v}" for k, v in idx.get("Tarballs", {}).items()))
+    for d in cat.distros():
+        r = cat.recipe(d)
+        print(f"  {d:22s} " + (f"{r.family:7s} {r.repo_url}" if r else "(레시피 없음 → install.sh / 정적)"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    """종료 코드: 0 있음·설치됨, 1 설치 실패, 3 녹화·중계 중이라 미룸, 4 묻지 않고는 설치할 수 없어 건너뜀."""
     import argparse
     ap = argparse.ArgumentParser(prog="python -m syncnote.stream.ts_install",
                                  description="Tailscale 이 없으면 복구 설치(있으면 아무것도 안 함)")
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--unattended", action="store_true",
+                    help="사람이 없는 실행(작업 스케줄러): 관리자·암호 없는 sudo 일 때만 설치(UAC 안 띄움)")
+    ap.add_argument("--catalog", action="store_true", help="배포 페이지를 정규화한 운영체제별 설치법 보기")
+    ap.add_argument("--refresh-snapshot", action="store_true",
+                    help="(개발용) 배포 페이지를 다시 받아 vendor/tailscale/pkgs-stable.html 갱신")
     ap.add_argument("--pack", metavar="FILE", help="(개발용) 설치기를 vendor/tailscale/ 내장 형식으로 잠금")
     ap.add_argument("--volume", default="16m", help="--pack 조각 크기(기본 16m)")
     args = ap.parse_args(argv)
@@ -553,6 +642,23 @@ def main(argv: list[str] | None = None) -> int:
         parts = pack_vendor(Path(args.pack), volume=args.volume)
         print(f"잠금: {Path(args.pack).name} -> {len(parts)}조각 ({parts[0].name} ..)")
         return 0
+    if args.refresh_snapshot:
+        from . import ts_catalog
+        print(f"갱신: {ts_catalog.refresh_snapshot()}")
+        return 0
+    if args.catalog:
+        return print_catalog()
+    exe = _find()
+    if exe:
+        print(f"Tailscale: 이미 있음  {exe}")
+        return 0
+    live = _live_capture()
+    if live:
+        print(f"녹화/중계 중이라 Tailscale 설치를 미룹니다({live}) — 끝난 뒤 다시 시도합니다.")
+        return 3
+    if args.unattended and not _can_install_unattended(platform.system()):
+        print("Tailscale 이 없지만 관리자 권한 없이 실행 중이라 설치하지 않습니다(사람이 실행하는 스크립트에서 설치).")
+        return 4
     r = install_tailscale(timeout=args.timeout)
     print(f"Tailscale: {r.summary()}" + (f"  {r.exe}" if r.exe else ""))
     for a in r.attempts:

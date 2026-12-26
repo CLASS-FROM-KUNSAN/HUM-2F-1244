@@ -594,3 +594,48 @@ def test_vault_step_registers_the_reaper_when_veracrypt_is_present():
     i = t.index(":sn_reaper")
     assert 'goto :sn_reaper' in t and "vault_reaper_task.ps1" in t[i:]
     assert "SN_REAPER_TRIED" in t[i:], "한 콘솔에서 한 번만 묻기"
+
+
+# ---------------------------------------------------------------------
+# Tailscale 복구 설치는 모든 스크립트에서(사용자 결정 2026-12-26) — 녹화 중이 아닐 때만
+# ---------------------------------------------------------------------
+_TS_SKIP = {"update": "자기 자신을 갱신 — 실행 중 이 파일이 바뀜", "activity_host": "표준 입출력 통신(출력이 섞이면 깨짐)"}
+_TS_STEP_UNATTENDED = 'call "%~dp0_ts_step.bat" --unattended'
+
+
+def _bat_lines(name: str) -> list[str]:
+    return (SCRIPTS / f"{name}.bat").read_bytes().decode("ascii").splitlines()
+
+
+@pytest.mark.parametrize("name", [n for n in HAND_RUN if n != "install_tailscale"])
+def test_hand_run_scripts_have_the_tailscale_step(name: str):
+    assert any('_ts_step.bat"' in ln and not ln.lstrip().upper().startswith("REM") for ln in _bat_lines(name))
+
+
+@pytest.mark.parametrize("name", [n for n in SCHEDULED if n not in _TS_SKIP])
+def test_scheduled_scripts_install_tailscale_unattended_without_losing_exit_code(name: str):
+    lines = _bat_lines(name)
+    i = next(k for k, ln in enumerate(lines) if ln.startswith(_TS_STEP_UNATTENDED))
+    job = max(k for k, ln in enumerate(lines) if ln.startswith('"%PY%" -m syncnote'))
+    if name == "stream_schedule":
+        assert i < job, "송출 전에(없으면 송출이 안 됨)"
+        return
+    assert i == job + 1, "작업이 끝난 바로 다음 한 줄(녹화 시작을 늦추지 않고, update 가 파일을 바꿔도 안전)"
+    assert lines[i] == _TS_STEP_UNATTENDED + " & call exit /b %%SN_TS_RC%%", "종료 코드 보존"
+    assert all(not ln.strip() or ln.lstrip().upper().startswith("REM") for ln in lines[i + 1:])
+
+
+def test_recording_scripts_never_install_before_the_recording():
+    for name in ("record_now", "record_schedule", "record_watch", "record_guard", "record_audio"):
+        lines = _bat_lines(name)
+        job = max(k for k, ln in enumerate(lines) if ln.startswith('"%PY%" -m syncnote'))
+        steps = [k for k, ln in enumerate(lines) if '_ts_step.bat"' in ln and not ln.lstrip().upper().startswith("REM")]
+        assert steps and min(steps) > job, name
+
+
+def test_ts_step_hands_back_the_callers_exit_code_and_orders_errorlevels():
+    t = "\n".join(_bat_lines("_ts_step"))
+    assert 'if /i "%~1"=="--unattended" set "SN_TS_RC=%ERRORLEVEL%"' in t
+    assert "exit /b 0" not in t, "모든 출구가 SN_TS_RC 를 돌려줌"
+    assert t.index("errorlevel 4") < t.index("errorlevel 3") < t.index("errorlevel 1")
+    assert "ts_install_deferred" in t and (SCRIPTS / "msg" / "ts_install_deferred.txt").exists()

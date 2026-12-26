@@ -66,7 +66,8 @@ class World:
 
     def kw(self):
         return {"find": self.find, "fetch_json": self.fetch_json, "fetch_text": self.fetch_text,
-                    "download": self.download, "verify": self.verify, "run": self.run}
+                    "download": self.download, "verify": self.verify, "run": self.run,
+                "catalog": lambda: None, "os_release": {}}
 
 
 @pytest.fixture(autouse=True)
