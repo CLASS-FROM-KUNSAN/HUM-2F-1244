@@ -145,3 +145,9 @@ def test_the_relay_uses_these_very_files():
         made.append(pages.gate("t", SimpleNamespace(**{**vars(v), "step": step})))
     for body in (m.decode().split("<body>")[1] for m in made):
         assert {c for m in re.findall(r'class="([^"]+)"', body) for c in m.split()} <= defined
+
+
+def test_the_home_button_says_where_it_goes():
+    """글자 없이 그림만 있는 버튼이라 화면 낭독기와 마우스 설명에는 이름이 있어야 함."""
+    for n in ("alfred.html", "timetable.html"):
+        assert '<a class="back" href="/" aria-label="홈으로" title="홈으로"><svg' in HTML[n], n

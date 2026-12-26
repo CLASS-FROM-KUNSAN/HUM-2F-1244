@@ -25,9 +25,9 @@ main.page{max-width:var(--w-page)}
 main.week{max-width:var(--w-week)}
 .top{display:flex;align-items:center;gap:var(--s3)}
 .top>div{flex:1;min-width:0}
-.back{flex:none;display:flex;align-items:center;gap:var(--s1);min-width:var(--tap);height:var(--tap);padding:0 var(--s2);margin-left:calc(-1*var(--s2));border-radius:var(--r-m);color:var(--info-text);text-decoration:none;font-size:var(--fs-l);font-weight:700;white-space:nowrap}
+.back{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:2px solid var(--info-line);border-radius:var(--r-full);color:var(--info-text)}
 .back:hover{background:var(--raised)}
-.back span{font-size:var(--fs-xl);line-height:1}
+.back svg{width:var(--s6);height:var(--s6);fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .section-head{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap)}
 .section-head>:first-child{flex:1;min-width:0}
 
