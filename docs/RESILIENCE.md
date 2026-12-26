@@ -97,6 +97,8 @@ doctor 에 "패키지 복구 능력(진단)" 섹션 추가. 각 단계를 짧게
    이미 구현됨. Tailscale 도 구현됨(`syncnote.stream.ts_install`, `scripts/_ts_step.bat`):
    PC 에 둔 파일 → pkgs.tailscale.com `?mode=json` 의 이 기기 종류 MSI(.sha256·서명 확인) →
    작은 공식 exe → winget → 저장소 내장 설치기(`vendor/tailscale/`, SHA256SUMS 고정·서명).
+   리눅스는 배포 페이지(https://pkgs.tailscale.com/stable/, 없으면 저장소 사본)를 `ts_catalog` 가
+   배포판별 레시피(apt/dnf/yum/zypper)로 정규화해 씀. 모든 스크립트에서 녹화·중계 중이 아닐 때 자동.
 6. **안내 후 정지** — `incidents` 에 `PACKAGE.HEAL.FAILED(pkg, reason, tried=[...])` 기록, doctor 가 빨갛게.
 
 ### 구현 전 확인

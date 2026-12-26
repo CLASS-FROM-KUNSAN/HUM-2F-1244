@@ -38,3 +38,14 @@ python -m syncnote.stream.ts_install --pack <설치기 경로> [--volume 16m]
 `-mf=off` 가 빠지면 7-Zip 이 실행 파일용 BCJ2 필터를 써서 `py7zr` 가 못 엽니다(7-Zip 없는 PC 에서
 실패) — `tests/test_ts_install.py::test_vendored_hash_matches_file` 가 7-Zip 없이 py7zr 만으로 열어
 해시가 맞는지, 설치기가 그대로 들어 있지 않은지 봅니다.
+
+## 배포 페이지 사본 (`pkgs-stable.html`)
+`https://pkgs.tailscale.com/stable/` 페이지 그대로(2026-12-26). 페이지에 닿지 못할 때
+`src/syncnote/stream/ts_catalog.py` 가 이 사본에서 운영체제별 파일 이름과 리눅스 배포판별 설치법을
+읽습니다(구획 78개, 리눅스 배포판 73개 중 70개를 apt·dnf·yum·zypper 레시피로 정규화).
+명령은 사본·페이지의 글자를 그대로 실행하지 않고, 값(저장소·키 주소, `pkgs.tailscale.com/stable/` 안만)을
+뽑아 비대화식 명령을 새로 만듭니다(`tailscale up` 로그인은 하지 않음). 갱신:
+```
+python -m syncnote.stream.ts_install --refresh-snapshot
+python -m syncnote.stream.ts_install --catalog      # 정규화 결과 보기
+```
