@@ -1,15 +1,17 @@
-/* 디자인 값은 여기에만 적습니다. ui.css 는 이 이름만 씁니다(tests/test_admin_design.py 가 확인).
+/* 아이보리·호두색(Warm Gallery Wall #fff8ed #eadccb #cbb49d #8a6e5a #2f2a26). 다크의 바탕은 색을 뺀 차콜, 따뜻함은 글자와 버튼에만. 붉은색은 오류·삭제에만.
+   디자인 값은 여기에만 적습니다. 위는 다크(기본), 아래는 라이트에서 바뀌는 색만. 어느 쪽인지는 theme.js 가 html[data-theme] 로 정함. ui.css 는 이 이름만 씁니다(tests/test_admin_design.py 가 확인).
    색은 alfred/admin_window.ui 와 같은 값입니다. 뜻과 쓰임은 docs/DESIGN.md. */
 :root{
+  color-scheme:dark;
   /* 바탕 */
-  --bg:#0e1524; --surface:#151e30; --raised:#22304b; --inset:#0a101d;
-  --line:#26324a; --line-strong:#5a6c8e;            /* 입력·버튼 테두리는 대비 3:1 이 필요해 Qt 보다 밝음 */
-  --text:#e6ebf5; --text-2:#9fb0ca; --text-off:#74849f; --on-fill:#ffffff;
+  --bg:#181817; --surface:#222220; --raised:#31302d; --inset:#111110;
+  --line:#393835; --line-strong:#85817a;            /* 입력·버튼 테두리는 대비 3:1 이 필요해 Qt 보다 밝음 */
+  --text:#f3ece1; --text-2:#bdb6ab; --text-off:#8d8880; --on-fill:#ffffff; --on-primary:#1d1a17; --shade:#111110;
   /* 뜻이 있는 색: 바탕 · 선 · 글자 · 채움 · 채움(올렸을 때) */
-  --info-bg:#17233c; --info-line:#3b82f6; --info-text:#93c5fd; --info-fill:#2563eb; --info-fill-2:#1d4ed8;
-  --ok-bg:#10261f;   --ok-line:#24543f;   --ok-text:#86efac;   --ok-fill:#174a31;
-  --warn-bg:#2a1d0c; --warn-line:#a16207; --warn-text:#fcd34d; --warn-fill:#b45309; --warn-fill-2:#92400e;
-  --bad-bg:#2a1620;  --bad-line:#c2414b;  --bad-text:#fca5a5;  --bad-fill:#5c1c26; 
+  --info-bg:#2b2822; --info-line:#c9a878; --info-text:#e6cba3; --info-fill:#dcbf95; --info-fill-2:#c9a878;
+  --ok-bg:#1a241e;   --ok-line:#4c6b56;   --ok-text:#a9d3b4;   --ok-fill:#2c4a39;
+  --warn-bg:#2c2410; --warn-line:#b07d14; --warn-text:#ffd166; --warn-fill:#a65a00; --warn-fill-2:#8a4a00;
+  --bad-bg:#321d1a;  --bad-line:#d0604f;  --bad-text:#f7b3a8;  --bad-fill:#632822;
   /* 글자 5단계 */
   --fs-xs:13px; --fs-s:14px; --fs-m:16px; --fs-l:20px; --fs-xl:24px;
   --font:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",system-ui,sans-serif;
@@ -20,4 +22,14 @@
   /* 크기 */
   --tap:44px; --badge:28px; --check:20px; --stripe:4px; --log-h:260px; --axis:44px;
   --w-form:460px; --w-page:780px; --w-week:1080px; --w-action:176px; --w-num:104px;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#fff8ed; --surface:#fffdf9; --raised:#f1e6d8; --inset:#ffffff;
+  --line:#eadccb; --line-strong:#8a6e5a;
+  --text:#2f2a26; --text-2:#6b5646; --text-off:#8f7a69;
+  --info-bg:#f6ebdc; --info-line:#8a6e5a; --info-text:#7a4b2c; --info-fill:#7a5c45; --on-primary:#ffffff; --info-fill-2:#634835;
+  --ok-bg:#eaf1e8;   --ok-line:#9fb6a2;   --ok-text:#3c5a49;   --ok-fill:#cfdfd0;
+  --warn-bg:#fdf0cf; --warn-line:#b07a10; --warn-text:#7a4c00;
+  --bad-bg:#fbe9e4;  --bad-line:#b44e3a;  --bad-text:#9c3526;  --bad-fill:#f3cfc6;
 }

@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import secrets
 import threading
 import time
@@ -21,6 +23,15 @@ MAX_FAILS = 5
 LOCK_SEC = 300
 LOCK_MAX_SEC = 3600
 ABSOLUTE_SEC = 8 * 3600
+
+# -- 묘비: 끝난 접속의 쿠키를 기억해 두고 다시 오면 알아봄(관리 서버와 중계가 같은 규칙) --------------------
+MAX_GRAVES = 2000
+LATE_SEC = 10                 # 나가기 직전에 보낸 요청이 늦게 닿는 것은 이상한 일로 적지 않음
+TICKET = re.compile(r"[A-Za-z0-9_-]{43}")      # 서버가 만드는 쿠키 값의 모양(token_urlsafe(32)). 이 모양이 아니면 찾아보지도 않음
+SUSPECT = {
+    "logout": "나가기로 끝낸 접속의 쿠키가 다시 옴",
+    "moved": "들어와 있던 접속의 쿠키가 다른 주소에서 옴",
+}
 APPROVE_SEC = 10 * 60         # 승인한 작업 하나를 다시 보낼 수 있는 시간(그 작업 한 번만, 다른 작업은 다시 승인)
 # 전역 실패 상한 — 웹이 말하는 IP 를 바꿔 가며 대입해도 이 수를 넘지 못함(어느 IP 든 합쳐서, 10분 창)
 GLOBAL_WINDOW = 10 * 60
@@ -43,6 +54,8 @@ class Session:
     token_open: bool = False        # 코드를 못 올려 소유자 토큰 확인이 열렸나
     wants: str = ""                 # 승인 때문에 막힌 마지막 작업의 요약(코드 요청에 적음)
     wants_digest: str = ""          # 그 작업의 digest
+    online: bool = False            # Tailscale 에서 온라인인 것을 본 접속(중계: 이때부터 시간 대신 온라인 여부로 끝냄)
+    off_since: float = 0.0          # 오프라인으로 보이기 시작한 때
 
     def public(self, *, server: str, device: dict) -> dict:
         """화면에 주는 상태(gate.js 계약). 비밀번호·쿠키 값은 넣지 않음."""
@@ -59,6 +72,14 @@ class _Fails:
 
 
 @dataclass
+class _Grave:
+    at: float
+    why: str                        # logout · dropped · offline · expired · moved
+    entered: bool                   # 게이트를 모두 지난 접속이었나(지나는 중이던 것은 훔쳐도 쓸모없음)
+    told: bool = False              # 다시 온 것을 이미 적었나
+
+
+@dataclass
 class Gatekeeper:
     idle_sec: float = 30 * 60
     now: Callable[[], float] = time.time
@@ -67,6 +88,42 @@ class Gatekeeper:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _global: dict[str, list[float]] = field(default_factory=dict)
     on_global_lock: Callable[[str], None] | None = None     # 전역 상한에 처음 닿을 때(경보)
+    _graves: dict[str, _Grave] = field(default_factory=dict)              # 쿠키 값의 해시 → 묘비(값 자체는 남기지 않음)
+
+    # -- 끝난 접속(묘비) ---------------------------------------------------------
+    def _bury(self, sid: str, why: str) -> Session | None:
+        """접속을 끝내고 묘비를 남김(잠금을 쥔 채로 부름). 처리 중이던 요청이 되살리지 못하게 단계도 처음으로."""
+        s = self._sessions.pop(sid, None)
+        if s is not None:
+            self._graves[self._key(sid)] = _Grave(self.now(), why, s.step == "done")
+            s.step, s.grant, s.approved_until, s.token_open = "device", "", 0.0, False
+            while len(self._graves) > MAX_GRAVES:
+                del self._graves[next(iter(self._graves))]
+        return s
+
+    @staticmethod
+    def _key(sid: str) -> str:
+        return hashlib.sha256(sid.encode()).hexdigest()
+
+    def came_back(self, sid: str | None) -> tuple[str, str]:
+        """받아 주지 않은 쿠키가 끝난 접속의 것이면 (까닭, 적어 둘 말). 적어 둘 말은 수상할 때 한 번만."""
+        if not sid or not TICKET.fullmatch(sid):
+            return "", ""
+        with self._lock:
+            g = self._graves.get(self._key(sid))
+            if g is None:
+                return "", ""
+            odd = g.entered and not g.told and (g.why == "moved" or (g.why == "logout" and self.now() - g.at > LATE_SEC))
+            g.told = g.told or odd
+            return g.why, SUSPECT[g.why] if odd else ""
+
+    def end(self, sid: str, why: str) -> bool:
+        with self._lock:
+            return self._bury(sid, why) is not None
+
+    def _over(self, s: Session, t: float) -> bool:
+        """시간이 다 됐는지."""
+        return t - s.seen > self.idle_sec or t - s.created > ABSOLUTE_SEC
 
     # -- 세션 ---------------------------------------------------------------
     def session(self, sid: str | None, ip: str, *, touch: bool = True) -> Session:
@@ -76,8 +133,8 @@ class Gatekeeper:
         t = self.now()
         with self._lock:
             s = self._sessions.get(sid or "")
-            if s is not None and (s.ip != ip or t - s.seen > self.idle_sec or t - s.created > ABSOLUTE_SEC):
-                self._sessions.pop(s.sid, None)
+            if s is not None and (s.ip != ip or self._over(s, t)):
+                self._bury(s.sid, "moved" if s.ip != ip else "expired")
                 s = None
             if s is None:
                 s = Session(sid=secrets.token_urlsafe(32), ip=ip, created=t, seen=t)
@@ -85,13 +142,12 @@ class Gatekeeper:
             if touch:
                 s.seen = t
             # 오래된 세션 청소(메모리만 씀)
-            for k in [k for k, v in self._sessions.items() if t - v.seen > self.idle_sec]:
-                self._sessions.pop(k, None)
+            for k in [k for k, v in self._sessions.items() if v is not s and self._over(v, t)]:
+                self._bury(k, "expired")
             return s
 
     def logout(self, s: Session) -> Session:
-        with self._lock:
-            self._sessions.pop(s.sid, None)
+        self.end(s.sid, "logout")
         return self.session(None, s.ip)
 
     def set_device(self, s: Session, ok: bool, name: str) -> None:
@@ -113,7 +169,9 @@ class Gatekeeper:
     def rotate(self, s: Session) -> Session:
         """게이트를 다 통과하면 쿠키 값을 새로(세션 고정 공격 방지)."""
         with self._lock:
-            self._sessions.pop(s.sid, None)
+            if self._sessions.pop(s.sid, None) is None:      # 그사이 나갔거나 끊김 — 되살리지 않음
+                s.step = "device"
+                return s
             s.sid = secrets.token_urlsafe(32)
             self._sessions[s.sid] = s
         return s
@@ -151,9 +209,10 @@ class Gatekeeper:
     def revoke_all(self) -> int:
         """모든 세션 끊기(잠금·원격 명령)."""
         with self._lock:
-            n = len(self._sessions)
-            self._sessions.clear()
-            return n
+            gone = list(self._sessions)
+            for k in gone:
+                self._bury(k, "dropped")
+            return len(gone)
 
     def end_grants(self) -> None:
         """남은 승인을 모두 거둠(경보)."""
@@ -165,7 +224,7 @@ class Gatekeeper:
         with self._lock:
             gone = [k for k, s in self._sessions.items() if s.ip == ip or (name and s.device_name == name)]
             for k in gone:
-                self._sessions.pop(k, None)
+                self._bury(k, "dropped")
             return len(gone)
 
     # -- 접속 중인 기기 ---------------------------------------------------------
@@ -173,7 +232,7 @@ class Gatekeeper:
         """게이트를 모두 지난, 아직 끝나지 않은 접속(잠금을 쥔 채로 부름)."""
         t = self.now()
         return [s for s in self._sessions.values()
-                if s.step == "done" and t - s.seen <= self.idle_sec and t - s.created <= ABSOLUTE_SEC]
+                if s.step == "done" and not self._over(s, t)]
 
     def active(self, me: Session) -> list[dict]:
         with self._lock:
@@ -191,7 +250,7 @@ class Gatekeeper:
         with self._lock:
             gone = [s for s in self._entered() if s.sid[:8] in ids]
             for s in gone:
-                self._sessions.pop(s.sid, None)
+                self._bury(s.sid, "dropped")
             return gone
 
     def revoke_others(self, me: Session) -> int:
@@ -199,7 +258,7 @@ class Gatekeeper:
             gone = [k for k, s in self._sessions.items() if s is not me and s.step != "device"]
             n = sum(self._sessions[k].step == "done" for k in gone)
             for k in gone:
-                self._sessions.pop(k, None)
+                self._bury(k, "dropped")
             return n
 
     # -- 실패 제한 -----------------------------------------------------------

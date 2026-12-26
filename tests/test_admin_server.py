@@ -842,7 +842,7 @@ def test_revoke_others_and_audit(web):
     assert a.req("POST", "/api/sessions/revoke", {}).json == {"revoked": 1}
     b_page = Client(web.server_address[1])
     b_page.cookie = b.cookie
-    assert b_page.req("GET", "/alfred").headers["Location"] == "/?expired"      # 왜 처음부터인지 알려 줌
+    assert b_page.req("GET", "/alfred").headers["Location"] == "/?expired=dropped"      # 왜 처음부터인지 알려 줌
     assert Client(web.server_address[1]).req("GET", "/alfred").headers["Location"] == "/"
     assert b.req("GET", "/api/overview").status == 401 and a.req("GET", "/api/overview").status == 200
     ev = a.req("GET", "/api/overview").json["events"]

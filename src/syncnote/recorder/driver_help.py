@@ -104,8 +104,7 @@ def open_search(url: str) -> str:
     exe = chromium_exe()
     if exe is not None:
         try:
-            flags = (_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
-                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            flags = _NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             subprocess.Popen([str(exe), "--new-window", url], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=flags, close_fds=True)

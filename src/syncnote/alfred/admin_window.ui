@@ -28,77 +28,77 @@
   </property>
   <property name="styleSheet">
    <string notr="true">/* 기본 */
-QWidget { font-family:"Malgun Gothic","Noto Sans CJK KR","Apple SD Gothic Neo"; font-size:13px; color:#e6ebf5; }
-QWidget#AlfredAdmin { background:#0e1524; }
+QWidget { font-family:"Malgun Gothic","Noto Sans CJK KR","Apple SD Gothic Neo"; font-size:13px; color:#f3ece1; }
+QWidget#AlfredAdmin { background:#181817; }
 QLabel, QCheckBox { background:transparent; }
 QLabel#title { font-size:22px; font-weight:bold; }
-QLabel[role="hint"] { color:#9fb0ca; font-size:12px; }
+QLabel[role="hint"] { color:#bdb6ab; font-size:12px; }
 QLabel[role="section"] { font-size:14px; font-weight:bold; }
-QToolTip { background:#1c2740; color:#e6ebf5; border:1px solid #4a5b7a; padding:4px; }
+QToolTip { background:#282725; color:#f3ece1; border:1px solid #6b6862; padding:4px; }
 
 /* 상태 알약: state = idle | running */
-QLabel#pill { border-radius:13px; padding:0 12px; font-weight:bold; font-size:12px; background:#123524; color:#86efac; }
-QLabel#pill[state="running"] { background:#4a2c0a; color:#fcd34d; }
+QLabel#pill { border-radius:13px; padding:0 12px; font-weight:bold; font-size:12px; background:#1d3327; color:#a9d3b4; }
+QLabel#pill[state="running"] { background:#4a2c0a; color:#ffd166; }
 
 /* 세션 막대: state = ok | missing | failed(세션은 있지만 2단계 점검 실패) */
-QFrame#sessionBar { background:#10261f; border:1px solid #24543f; border-radius:8px; }
-QFrame#sessionBar[state="missing"] { background:#2a1620; border-color:#6b2a3a; }
-QLabel#sess_state { font-weight:bold; color:#86efac; }
-QFrame#sessionBar[state="missing"] QLabel#sess_state { color:#fca5a5; }
-QFrame#sessionBar[state="failed"] { background:#2a1d0c; border-color:#a16207; }
-QFrame#sessionBar[state="failed"] QLabel#sess_state { color:#fcd34d; }
+QFrame#sessionBar { background:#1a241e; border:1px solid #4c6b56; border-radius:8px; }
+QFrame#sessionBar[state="missing"] { background:#321d1a; border-color:#6b2a3a; }
+QLabel#sess_state { font-weight:bold; color:#a9d3b4; }
+QFrame#sessionBar[state="missing"] QLabel#sess_state { color:#f7b3a8; }
+QFrame#sessionBar[state="failed"] { background:#2c2410; border-color:#b07d14; }
+QFrame#sessionBar[state="failed"] QLabel#sess_state { color:#ffd166; }
 QLabel#miss_banner { background:#7f1d1d; color:#fee2e2; border-radius:8px; padding:8px 12px; }
 
 /* 단계 카드: state = todo | next | running | done | failed */
-QFrame[role="step"] { background:#151e30; border:1px solid #26324a; border-radius:10px; }
-QFrame[role="step"][state="next"] { background:#17233c; border-color:#3b82f6; }
+QFrame[role="step"] { background:#222220; border:1px solid #393835; border-radius:10px; }
+QFrame[role="step"][state="next"] { background:#2b2822; border-color:#c9a878; }
 QFrame[role="step"][state="running"] { border-color:#d99a2b; }
-QFrame[role="step"][state="failed"] { border-color:#c2414b; }
+QFrame[role="step"][state="failed"] { border-color:#d0604f; }
 QLabel[role="stepTitle"] { font-size:14px; font-weight:bold; }
 QLabel[role="tag"] { font-size:11px; color:#f5c27a; border:1px solid #6b4a1c; border-radius:4px; padding:1px 6px; }
-QLabel[role="badge"] { background:#243049; color:#b8c6de; border-radius:14px; font-weight:bold; }
-QFrame[state="next"] QLabel[role="badge"] { background:#2563eb; color:#ffffff; }
-QFrame[state="running"] QLabel[role="badge"] { background:#4a2c0a; color:#fcd34d; }
-QFrame[state="done"] QLabel[role="badge"] { background:#174a31; color:#a7f3c5; }
-QFrame[state="failed"] QLabel[role="badge"] { background:#5c1c26; color:#fecaca; }
+QLabel[role="badge"] { background:#2e2d2a; color:#d2cabd; border-radius:14px; font-weight:bold; }
+QFrame[state="next"] QLabel[role="badge"] { background:#dcbf95; color:#1d1a17; }
+QFrame[state="running"] QLabel[role="badge"] { background:#4a2c0a; color:#ffd166; }
+QFrame[state="done"] QLabel[role="badge"] { background:#2c4a39; color:#a7f3c5; }
+QFrame[state="failed"] QLabel[role="badge"] { background:#632822; color:#fecaca; }
 
 /* 버튼: 채움색은 '다음 할 일' 하나에만 */
-QPushButton { background:transparent; color:#d5deee; border:1px solid #4a5b7a; border-radius:6px; padding:0 12px; }
-QPushButton:hover { background:#22304b; }
-QPushButton:pressed { background:#1a2540; }
-QPushButton:focus { border:1px solid #93c5fd; }
+QPushButton { background:transparent; color:#e6dfd3; border:1px solid #6b6862; border-radius:6px; padding:0 12px; }
+QPushButton:hover { background:#31302d; }
+QPushButton:pressed { background:#2b2822; }
+QPushButton:focus { border:1px solid #e6cba3; }
 QPushButton[role="action"] { font-weight:bold; }
-QFrame[state="next"] QPushButton[role="action"] { background:#2563eb; border-color:#2563eb; color:#ffffff; }
-QFrame[state="next"] QPushButton[role="action"]:hover { background:#1d4ed8; }
-QFrame[state="next"] QPushButton[role="action"]:focus { border-color:#dbeafe; }
-QFrame[role="step"] QPushButton#cloud_btn[live="true"] { background:#b45309; border-color:#f59e0b; color:#ffffff; }
-QFrame[role="step"] QPushButton#cloud_btn[live="true"]:hover { background:#92400e; }
-QPushButton#upload_btn[live="true"] { border-color:#f59e0b; color:#fcd34d; }
-QPushButton#stop_btn:enabled { background:#5c1c26; border-color:#c2414b; color:#fee2e2; }
+QFrame[state="next"] QPushButton[role="action"] { background:#dcbf95; border-color:#dcbf95; color:#1d1a17; }
+QFrame[state="next"] QPushButton[role="action"]:hover { background:#c9a878; }
+QFrame[state="next"] QPushButton[role="action"]:focus { border-color:#f3e3ca; }
+QFrame[role="step"] QPushButton#cloud_btn[live="true"] { background:#a65a00; border-color:#f59e0b; color:#ffffff; }
+QFrame[role="step"] QPushButton#cloud_btn[live="true"]:hover { background:#8a4a00; }
+QPushButton#upload_btn[live="true"] { border-color:#f59e0b; color:#ffd166; }
+QPushButton#stop_btn:enabled { background:#632822; border-color:#d0604f; color:#fee2e2; }
 QPushButton#stop_btn:enabled:hover { background:#7f2432; }
 QPushButton:disabled, QFrame[role="step"] QPushButton[role="action"]:disabled,
-QFrame[role="step"] QPushButton#cloud_btn:disabled { background:transparent; border-color:#2b3852; color:#74849f; }
+QFrame[role="step"] QPushButton#cloud_btn:disabled { background:transparent; border-color:#45433f; color:#8d8880; }
 /* live(실제 업로드) 색이 비활성보다 구체적이라 따로 — 없으면 잠겨도 켜진 색으로 보임 */
-QPushButton#upload_btn[live="true"]:disabled { border-color:#2b3852; color:#74849f; }
+QPushButton#upload_btn[live="true"]:disabled { border-color:#45433f; color:#8d8880; }
 
 /* 입력 */
-QLineEdit, QSpinBox { background:#0a101d; border:1px solid #4a5b7a; border-radius:6px; padding:0 8px; selection-background-color:#2563eb; }
-QLineEdit:focus, QSpinBox:focus { border-color:#60a5fa; }
+QLineEdit, QSpinBox { background:#111110; border:1px solid #6b6862; border-radius:6px; padding:0 8px; selection-background-color:#dcbf95; selection-color:#1d1a17; }
+QLineEdit:focus, QSpinBox:focus { border-color:#dcbf95; }
 QSpinBox { padding-right:22px; }
 QSpinBox::up-button { subcontrol-origin:border; subcontrol-position:top right; width:22px; border:none; }
 QSpinBox::down-button { subcontrol-origin:border; subcontrol-position:bottom right; width:22px; border:none; }
 QSpinBox::up-arrow { image:url(alfred:up.svg); width:9px; height:9px; }
 QSpinBox::down-arrow { image:url(alfred:down.svg); width:9px; height:9px; }
 QCheckBox { spacing:8px; }
-QCheckBox::indicator { width:16px; height:16px; border:1px solid #7f91b0; border-radius:4px; background:#0a101d; }
-QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color:#93c5fd; }
-QCheckBox::indicator:checked { background:#2563eb; border-color:#93c5fd; image:url(alfred:check.svg); }
+QCheckBox::indicator { width:16px; height:16px; border:1px solid #a39c91; border-radius:4px; background:#111110; }
+QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color:#e6cba3; }
+QCheckBox::indicator:checked { background:#7a5c45; border-color:#e6cba3; image:url(alfred:check.svg); }
 
 /* 로그 */
-QPlainTextEdit#log { background:#070b14; border:1px solid #26324a; border-radius:8px; padding:8px; color:#c9f2d6;
+QPlainTextEdit#log { background:#0c0c0b; border:1px solid #393835; border-radius:8px; padding:8px; color:#c9f2d6;
   font-family:"D2Coding","Consolas","Malgun Gothic","Noto Sans Mono CJK KR"; font-size:12px; }
 QScrollBar:vertical { background:transparent; width:10px; margin:2px; }
-QScrollBar::handle:vertical { background:#3a4964; border-radius:3px; min-height:28px; }
+QScrollBar::handle:vertical { background:#54514c; border-radius:3px; min-height:28px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; }</string>
   </property>

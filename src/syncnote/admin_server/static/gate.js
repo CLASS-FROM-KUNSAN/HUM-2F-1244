@@ -44,7 +44,7 @@ function render(s){
 async function load(){
   $("#retry").disabled=$("#down-retry").disabled=true;
   const r=await net.api("/api/gate");$("#retry").disabled=$("#down-retry").disabled=false;
-  if(r.ok)render(r.data);else fail(r);
+  if(r.ok){render(r.data);if(r.data.ended)ended(r.data.ended)}else fail(r);
 }
 const timers={};
 function wire(id,path,read){
@@ -82,6 +82,12 @@ document.querySelectorAll("[data-pw]").forEach(b=>b.addEventListener("click",()=
 $("#retry").addEventListener("click",load);$("#down-retry").addEventListener("click",load);
 $("#logout").addEventListener("click",async()=>{const r=await net.api("/api/gate/logout",{});if(r.ok)render(r.data);else fail(r)});
 /* 관리 화면에서 401 로 돌아왔으면 왜 처음부터인지 알려 줌(common.js 가 표시를 남김) */
-if(location.search==="?expired"){$("#expired").hidden=false;history.replaceState(null,"","/")}
-try{if(sessionStorage.getItem("expired"))$("#expired").hidden=false;sessionStorage.removeItem("expired")}catch{/* 저장소를 못 쓰는 브라우저 */}
+const ENDED=new Map([["logout","로그아웃한 접속입니다. 다시 확인하세요."],
+  ["dropped","서버 PC나 다른 기기에서 이 접속을 끊었습니다. 다시 확인하세요."],
+  ["expired","오래 쓰지 않아 접속이 끝났습니다. 다시 확인하세요."],
+  ["moved","이 접속의 쿠키가 다른 주소에서 쓰여 접속을 끝냈습니다. 직접 한 것이 아니면 서버 PC에서 활동 기록을 확인하세요."]]);
+const ended=why=>{if(ENDED.has(why))$("#expired-why").textContent=ENDED.get(why);$("#expired").hidden=false};
+const gone=new URLSearchParams(location.search).get("expired");
+if(gone!==null){ended(gone);history.replaceState(null,"","/")}
+try{const why=sessionStorage.getItem("expired");if(why)ended(why);sessionStorage.removeItem("expired")}catch{/* 저장소를 못 쓰는 브라우저 */}
 load();

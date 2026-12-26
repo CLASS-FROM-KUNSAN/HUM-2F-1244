@@ -33,14 +33,16 @@ MAX_TARGET = 2048
 MAX_REPLY = 8 * 1024 * 1024
 REPLY_SEC = 180                    # GitHub 에 코드를 올리는 요청이 가장 오래 걸림
 # 본체 없이도 보여야 하는 오류 화면의 모양(값은 static/tokens.css 와 같아야 함 — 시험이 확인). 이 글만 CSP 에서 허용
-ERROR_CSS = ("*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0e1524;color:#e6ebf5;font:16px/1.5 "
+ERROR_CSS = ("*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#181817;color:#f3ece1;font:16px/1.5 "
              "\"Malgun Gothic\",\"Apple SD Gothic Neo\",\"Noto Sans CJK KR\",\"Noto Sans KR\",system-ui,sans-serif;word-break:keep-all}"
              "main{max-width:460px;margin:0 auto;padding:24px 16px 32px}h1{margin:0 0 24px;font-size:24px;line-height:1.3}"
-             "section{padding:16px;border:1px solid #c2414b;border-radius:12px;background:#2a1620}"
+             "section{padding:16px;border:1px solid #d0604f;border-radius:12px;background:#321d1a}"
              "h2{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;overflow-wrap:anywhere}"
-             "small{display:block;margin-top:16px;font-size:13px;color:#9fb0ca}"
-             "a{display:flex;align-items:center;justify-content:center;height:44px;border-radius:8px;background:#2563eb;color:#ffffff;"
-             "font-size:14px;font-weight:700;text-decoration:none}a:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}")
+             "small{display:block;margin-top:16px;font-size:13px;color:#bdb6ab}"
+             "a{display:flex;align-items:center;justify-content:center;height:44px;border-radius:8px;background:#dcbf95;color:#1d1a17;"
+             "font-size:14px;font-weight:700;text-decoration:none}a:focus-visible{outline:2px solid #e6cba3;outline-offset:2px}"
+             "@media(prefers-color-scheme:light){body{background:#fff8ed;color:#2f2a26}section{border-color:#b44e3a;background:#fbe9e4}"
+             "small{color:#6b5646}a{background:#7a5c45;color:#ffffff}a:focus-visible{outline-color:#7a4b2c}}")
 CSP = ("default-src 'self'; style-src 'self' 'sha256-"
        + base64.b64encode(hashlib.sha256(ERROR_CSS.encode("utf-8")).digest()).decode("ascii")
        + "'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -122,7 +124,7 @@ def error_page(status: int, body: dict) -> bytes:
     again = "홈으로" if status in (400, 404, 405, 413, 414) else "다시 확인"
     return ('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" '
             'content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            '<meta name="color-scheme" content="dark">'
+            '<meta name="color-scheme" content="dark light">'
             + (f'<meta http-equiv="refresh" content="{AGAIN_SEC}">' if wait else "")
             + f'<title>{esc("title")} · sync-note</title><style>{ERROR_CSS}</style></head><body><main>'
               f'<h1>sync-note 관리 서버</h1><section role="alert"><h2>{esc("title")}</h2><p>{esc("message")}</p>'

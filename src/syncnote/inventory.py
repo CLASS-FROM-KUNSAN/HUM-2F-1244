@@ -306,8 +306,9 @@ def spawn_collector(d: Path | None = None) -> bool:
     try:
         d.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()), encoding="utf-8")
-        flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                 | _NO_WINDOW) if os.name == "nt" else 0
+        # DETACHED_PROCESS 를 같이 넣으면 Windows 가 CREATE_NO_WINDOW 를 무시함. 그러면 .venv 의 python.exe 가 진짜
+        # python 을 다시 띄울 때 물려줄 콘솔이 없어 검은 창이 새로 뜸(2026-12-27). 이것만으로도 이 창을 닫아도 계속 돎.
+        flags = (_NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else 0
         subprocess.Popen([sys.executable, "-m", "syncnote.inventory", "--collect"], creationflags=flags,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          close_fds=True, start_new_session=(os.name != "nt"))

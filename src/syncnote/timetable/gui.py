@@ -1939,8 +1939,29 @@ def _install_korean(app: QApplication) -> None:
         app._syncnote_tr = tr   # 수명 유지
 
 
+# 관리 서버 화면의 라이트와 같은 색(admin_server/static/tokens.css — 시험이 확인)
+WARM = {"Window": "#fff8ed", "Base": "#fffdf9", "AlternateBase": "#f1e6d8", "Button": "#f1e6d8", "ToolTipBase": "#fffdf9",
+        "WindowText": "#2f2a26", "Text": "#2f2a26", "ButtonText": "#2f2a26", "ToolTipText": "#2f2a26",
+        "Highlight": "#7a5c45", "HighlightedText": "#ffffff"}
+
+
+def warm(app) -> None:
+    """밝은 모드에서 바탕을 아이보리로. 어두운 모드와 고대비 모드는 Windows 설정 그대로."""
+    pal = app.palette()
+    bg, fg = pal.color(QPalette.ColorRole.Window), pal.color(QPalette.ColorRole.WindowText)
+    if bg.lightness() < 200 or (bg.name() == "#ffffff" and fg.name() == "#000000" and pal.color(QPalette.ColorRole.Button).name() == "#ffffff"):
+        return
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        for role, color in WARM.items():
+            pal.setColor(group, getattr(QPalette.ColorRole, role), QColor(color))
+    for role in ("Window", "Base", "Button"):
+        pal.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor(WARM[role]))
+    app.setPalette(pal)
+
+
 def run(config_path: Path, argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(argv or sys.argv[:1])
+    warm(app)
     _install_korean(app)
     win = TimetableWindow(config_path)
     win.show()

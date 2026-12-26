@@ -272,6 +272,7 @@ class Session:
         here = None if s.ts_enabled else (
             lambda ip: checks.DeviceResult(ip in ("127.0.0.1", "::1"), ip, "이 PC", "not_tailnet"))
         g = gate.Gate(state=self.state, allowed=s.allowed_devices, device_check=here, on_alarm=self.on_alarm)
+        g.start()                                # 오프라인이 된 기기의 접속을 끝냄
         if self.state is not None:
             try:                                 # admin_unlock.bat 이 접속·경보·허용 기기 등을 관리하는 길. 못 열어도 송출은 계속
                 self._console = console.Console(g.console, self.state, "stream")
@@ -312,17 +313,23 @@ class Session:
             else:
                 try:
                     pcm = devices.resolve_mic_source(device)
-                except devices.NoMicrophone:
+                except devices.NoMicrophone as exc:
                     # 마이크 입력이 없고 '스테레오 믹스' 만 있음: 송출을 못 하는 것보다 그 장치로
                     # 내보냅니다(메인보드 단자 마이크가 이 이름으로 보이는 PC). 사람이 드라이버를
                     # 고쳐야 하므로 안내합니다. 예전에는 재시도만 끝없이 반복했습니다.
                     pcm = devices.find_mix_source("")
-                    if pcm is None:
-                        raise
-                    guide = devices.check_mix_only()
-                    for line in (guide or "").splitlines():
-                        log.error("%s", line)
-                    log.warning("마이크 입력이 없어 '%s' 로 송출합니다.", getattr(pcm, "name", pcm))
+                    if pcm is not None:
+                        guide = devices.check_mix_only()
+                        for line in (guide or "").splitlines():
+                            log.error("%s", line)
+                        log.warning("마이크 입력이 없어 '%s' 로 송출합니다.", getattr(pcm, "name", pcm))
+                    else:
+                        # 스테레오 믹스도 없음(기본 녹음 장치가 VB-CABLE 같은 가상 장치뿐): 녹화처럼
+                        # 시스템 소리로 물러납니다. 예전에는 여기서 예외를 올려 송출이 끝없이 복구만 반복했습니다.
+                        pcm = devices.resolve_system_source("", fallback=True)
+                        if not getattr(self, "_told_no_mic", False):
+                            self._told_no_mic = True
+                            log.warning("%s 송출은 시스템 소리(스피커로 나가는 소리)로 합니다.", exc)
             inp = None
         else:
             inp = capture.ffmpeg_input_args(source=s.source, device=device)
@@ -790,6 +797,8 @@ class Session:
             self._screen.close()
         if self._console is not None:
             self._console.close()
+        if self._gate is not None:
+            self._gate.close()
         if self._server is not None:
             try:
                 self._server.shutdown()

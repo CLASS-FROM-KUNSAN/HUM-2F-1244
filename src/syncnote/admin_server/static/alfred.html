@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Alfred 관리 · sync-note</title>
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/ui.css">
+<script src="/static/theme.js"></script>
 </head>
 <body>
 <main class="page">
@@ -51,11 +52,11 @@
       </div></li>
   </ol>
   <section class="stack">
-    <div class="section-head"><h3>실행 로그</h3><button type="button" class="btn btn-danger" id="stop" disabled>중지</button><button type="button" class="btn" id="copylog">복사</button></div>
+    <div class="section-head"><h2>실행 로그</h2><button type="button" class="btn btn-danger" id="stop" disabled>중지</button><button type="button" class="btn" id="copylog">복사</button></div>
     <div class="log" id="log" tabindex="0" role="log" aria-label="실행 로그"></div>
   </section>
   <section class="stack">
-    <div class="section-head"><h3>도구</h3></div>
+    <div class="section-head"><h2>도구</h2></div>
     <div class="btn-row"><button type="button" class="btn" data-act="doctor">설정 점검</button><button type="button" class="btn" data-act="upload">조각 업로드 (시험)</button></div>
     <p class="sub">조각 업로드는 4단계의 dry-run을 따릅니다. 라이브뷰와 설정 편집기는 서버 PC의 scripts\alfred_admin.bat 에서 엽니다.</p>
   </section>
