@@ -103,54 +103,130 @@ def test_qt_window_builds_offscreen(tmp_path, monkeypatch):
 
 
 # --- admin_window.ui (Qt Designer 로 편집하는 화면 파일) ---------------------------
-def _ui_tree():
-    import xml.etree.ElementTree as ET
+from pathlib import Path  # noqa: E402
 
-    return ET.parse(a.UI_FILE).getroot()
+import pytest  # noqa: E402
+
+
+def _ui_text() -> str:
+    return a.UI_FILE.read_text(encoding="utf-8")
 
 
 def test_ui_file_has_every_widget_the_code_finds():
-    names = {w.get("name") for w in _ui_tree().iter("widget")}
+    import xml.etree.ElementTree as ET
+
+    names = {w.get("name") for w in ET.parse(a.UI_FILE).getroot().iter("widget")}
     assert set(a.REQUIRED_WIDGETS) <= names, set(a.REQUIRED_WIDGETS) - names
-    assert set(a.ACTION_BUTTONS) <= set(a.REQUIRED_WIDGETS)
 
 
-def test_ui_buttons_are_styled_by_kind_not_by_name():
-    kinds = {}
-    for w in _ui_tree().iter("widget"):
-        if w.get("class") == "QPushButton":
-            prop = next((p for p in w.iter("property") if p.get("name") == "kind"), None)
-            kinds[w.get("name")] = prop.findtext("string") if prop is not None else None
-    assert kinds["loginButton"] == "primary" and kinds["verifyButton"] == "primary"
-    assert kinds["secretButton"] == "danger" and kinds["cloudButton"] == "danger"   # 외부로 보내는 동작
-    assert all(kinds[n] == "ghost" for n in ("doctorButton", "stopButton", "clearButton", "copyButton"))
-    assert None not in kinds.values()
-
-
-def test_style_lives_in_the_ui_file_with_one_background():
-    root = _ui_tree()
-    qss = next(p for p in root.find("widget").findall("property") if p.get("name") == "styleSheet").findtext("string")
-    assert "background: #0f172a" in qss and 'QPushButton[kind="primary"]' in qss
-    src = (a.UI_FILE.parent / "admin_gui.py").read_text(encoding="utf-8")
-    assert "PRIMARY_QSS" not in src and "QGroupBox(" not in src     # 화면 조립은 코드에서 하지 않음
-
-
-def test_ui_file_is_packaged():
-    from pathlib import Path
-
+def test_icons_are_clean_and_packaged():
+    for n in ("check.svg", "up.svg", "down.svg"):
+        svg = (a.ICON_DIR / n).read_text(encoding="utf-8")
+        assert f"url(alfred:{n})" in _ui_text()
+        assert "<script" not in svg and "metadata" not in svg and len(svg) < 400   # 출처 메타데이터 없이 선만
     toml = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"syncnote.alfred" = ["*.ui"]' in toml
+    assert '"syncnote.alfred" = ["*.ui", "icons/*.svg"]' in toml
 
 
-def test_controller_wires_running_state(monkeypatch):
-    import pytest
+def test_style_fixes_from_review_are_in_the_ui():
+    q = _ui_text()
+    assert 'QPushButton#upload_btn[live="true"]:disabled' in q     # 잠겨도 켜진 색으로 보이던 것
+    assert 'QFrame#sessionBar[state="failed"]' in q                # 점검 실패인데 막대가 초록이던 것
+    src = (a.UI_FILE.parent / "admin_gui.py").read_text(encoding="utf-8")
+    assert "PRIMARY_QSS" not in src and "QGroupBox(" not in src
+
+
+@pytest.mark.parametrize("name,running,session,verified,want", [
+    ("login_btn", False, False, False, True),
+    ("verify_btn", False, False, False, False),      # 세션이 있어야
+    ("view_btn", False, True, False, True),
+    ("secret_btn", False, True, False, False),       # 신원 게이트: 점검 통과 전엔 잠김
+    ("secret_btn", False, True, True, True),
+    ("cloud_btn", False, False, False, True),        # 이미 올린 시크릿으로 돌 수 있음
+    ("upload_btn", True, True, True, False),         # 실행 중엔 모두 잠김
+])
+def test_button_enabled_rules(name, running, session, verified, want):
+    assert a.button_enabled(name, running=running, session=session, verified=verified) is want
+
+
+def test_session_bar_state_and_next_step():
+    assert a.session_bar_state(session=False, verify_failed=True) == "missing"
+    assert a.session_bar_state(session=True, verify_failed=True) == "failed"
+    assert a.session_bar_state(session=True, verify_failed=False) == "ok"
+    assert a.next_step(set()) == 1 and a.next_step({1, 2}) == 3 and a.next_step({1, 2, 3, 4}) is None
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    _app, ctl = a.build_window(None)
-    assert all(b.isEnabled() for b in ctl.action_buttons) and not ctl.stop_btn.isEnabled()
-    ctl._set_running(True)
-    assert not any(b.isEnabled() for b in ctl.action_buttons) and ctl.stop_btn.isEnabled()
-    assert ctl.pill.property("running") == "true" and "실행 중" in ctl.pill.text()
-    ctl.append("line\n")
-    assert ctl.log.toPlainText().endswith("line")
-    ctl.on_stop()                                   # 실행 중인 것이 없어도 안전
+    from types import SimpleNamespace
+
+    sess = tmp_path / "alfred_session.json"
+    ac = SimpleNamespace(expect_account="", expect_device="", owner="o", repo="r")
+    monkeypatch.setattr(a, "_load_config", lambda cp: (ac, sess, "o/r", "(기본 config.toml)", str(tmp_path)))
+    monkeypatch.setattr(a, "required_missing", lambda ac: [])
+    _app, w = a.build_window(None)
+    return w, sess
+
+
+def test_session_state_is_reread_on_every_refresh(window):
+    w, sess = window
+    assert w.session_bar.property("state") == "missing" and not w.actions_["verify_btn"].isEnabled()
+    sess.write_text("{}", encoding="utf-8")                 # 1단계가 세션을 저장함
+    w._refresh()
+    assert w.session_bar.property("state") == "ok" and w.actions_["verify_btn"].isEnabled()
+    assert w.cards[1].property("state") == "done" and w.cards[2].property("state") == "next"
+
+
+def test_verify_failure_turns_bar_amber_and_keeps_secret_locked(window):
+    w, sess = window
+    sess.write_text("{}", encoding="utf-8")
+    w.step = 2
+    w._settle(False)
+    assert w.session_bar.property("state") == "failed" and "점검 실패" in w.sess_state.text()
+    assert w.cards[2].property("state") == "failed" and not w.actions_["secret_btn"].isEnabled()
+    w.step = 2
+    w._settle(True)
+    assert w.session_bar.property("state") == "ok" and w.actions_["secret_btn"].isEnabled()
+
+
+def test_dry_run_switch_shows_real_actions(window):
+    w, _ = window
+    w.dry_cb.setChecked(False)
+    assert w.actions_["cloud_btn"].text() == "녹화하고 업로드" and w.actions_["upload_btn"].property("live") == "true"
+    w.dry_cb.setChecked(True)
+    assert w.actions_["upload_btn"].text() == "조각 업로드 (시험)"
+
+
+def test_running_locks_actions_and_secret_handler_double_checks(window):
+    w, sess = window
+    sess.write_text("{}", encoding="utf-8")
+    w.proc = object()
+    w._refresh()
+    assert not any(b.isEnabled() for b in w.actions_.values()) and w.stop_btn.isEnabled()
+    assert w.pill.property("state") == "running"
+    w.proc = None
+    w.on_secret()                                            # 잠김을 우회해 불러도 점검 전이면 거절
+    assert "2단계 세션 점검을 먼저" in w.log.toPlainText()
+
+
+def test_stop_button_kills_a_real_running_job(window):
+    import sys
+    import time
+
+    from PySide6.QtCore import QCoreApplication
+
+    w, _ = window
+    w._start([sys.executable, "-c", "import time; time.sleep(30)"], "오래 걸리는 작업", step=4)
+    assert w.cards[4].property("state") == "running" and w.stop_btn.isEnabled()
+    t0 = time.time()
+    while w.proc is not None and w.proc.state().name != "Running" and time.time() - t0 < 10:
+        QCoreApplication.processEvents()
+    w.on_stop()
+    while w.proc is not None and time.time() - t0 < 15:
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+    assert w.proc is None, "중지 뒤에도 작업이 끝나지 않음"
+    assert w.cards[4].property("state") == "failed" and w.pill.property("state") == "idle"
+    assert "중지 요청" in w.log.toPlainText() and not w.stop_btn.isEnabled()

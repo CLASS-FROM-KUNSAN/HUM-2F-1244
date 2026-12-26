@@ -9,8 +9,10 @@ PySide6 는 run() 안에서만 import 합니다 — 아래 순수 헬퍼(명령 
 
 화면 배치·문구·색은 admin_window.ui(Qt Designer 로 편집: pyside6-designer src/syncnote/alfred/admin_window.ui),
 이 파일은 동작(버튼 연결·하위프로세스·로그·확인창)만 맡습니다 — timetable/course_dialog.ui 와 같은 방식.
-UX: 운영 순서를 따르는 단계 카드 2×2 + 시각적 계층(주요/보조/위험) + 실시간 상태·타임스탬프 로그 +
-위험 동작 확인창 + 툴팁. 어두운 바탕 하나로 색을 통일(예전엔 바탕 없이 옅은 글자색이라 밝은 테마에서 안 보였음).
+UX: 1→4 단계를 세로 순서로, 다음에 할 단계만 파랗게. 단계 상태(대기·다음·실행 중·완료·실패)를 카드 테두리와
+번호 배지로, 작업이 끝날 때마다 세션 파일을 다시 읽어 화면 전체를 맞춤(예전엔 창을 열 때 한 번만 읽어 '세션 없음'과
+로그의 '세션 파일 있음'이 같이 보였음). 세션이 없으면 세션을 읽는 버튼을 잠그고, 시크릿 업로드는 2단계 점검을
+통과해야 열림(신원 게이트). dry-run 을 끄면 버튼 글자·색이 '실제'로 바뀜.
 """
 
 from __future__ import annotations
@@ -127,121 +129,159 @@ def _load_config(config_path: str | None):
 
 
 UI_FILE = Path(__file__).with_name("admin_window.ui")
+ICON_DIR = Path(__file__).with_name("icons")
+STEPS = (1, 2, 3, 4)
 
 # admin_window.ui 에서 찾는 위젯. 이름을 바꾸면 창이 동작하지 않습니다(테스트가 확인).
+ACTION_BUTTONS = ("login_btn", "verify_btn", "secret_btn", "cloud_btn",
+                  "doctor_btn", "view_btn", "upload_btn", "settings_btn", "folder_btn")
 REQUIRED_WIDGETS = (
-    "pillLabel", "infoLabel", "sessionLabel", "stateLabel", "bannerLabel",
-    "copyProfileCheck", "profileEdit", "waitSpin", "loginButton",
-    "accountEdit", "deviceEdit", "verifyButton", "secretButton",
-    "minutesSpin", "dryRunCheck", "cloudButton",
-    "doctorButton", "viewButton", "uploadButton", "settingsButton", "folderButton",
-    "stopButton", "clearButton", "copyButton", "logView",
+    "pill", "sessionBar", "sess_state", "sess_lbl", "info_lbl", "miss_banner",
+    "copy_cb", "profile_edit", "wait_spin", "acc_edit", "dev_edit", "min_spin", "dry_cb",
+    "log", "stop_btn", "clear_btn", "copy_btn",
+    *ACTION_BUTTONS,
+    *(f"step{n}" for n in STEPS), *(f"step{n}_badge" for n in STEPS),
 )
-# 실행 중에는 막는 버튼(중지·지우기·복사는 늘 누를 수 있음)
-ACTION_BUTTONS = ("loginButton", "verifyButton", "secretButton", "cloudButton",
-                  "doctorButton", "viewButton", "uploadButton", "settingsButton", "folderButton")
+# 저장된 세션 파일을 읽는 동작 — 세션이 있어야 켬. 4단계(클라우드)는 이미 올린 시크릿으로도 돌아 무관.
+NEEDS_SESSION = frozenset({"verify_btn", "secret_btn", "view_btn"})
+# 신원 게이트: 2단계 점검을 통과해야 켬(엉뚱한 계정·카메라 세션을 시크릿으로 올리지 않게).
+NEEDS_VERIFIED = frozenset({"secret_btn"})
 
 
-def load_window(parent=None):
-    """admin_window.ui → QMainWindow. Qt 장치(QFile)로 바이트를 그대로 넘깁니다(텍스트 디코딩 없음)."""
-    from PySide6.QtCore import QFile, QIODevice
-    from PySide6.QtUiTools import QUiLoader
-
-    ui_file = QFile(str(UI_FILE))
-    if not ui_file.open(QIODevice.OpenModeFlag.ReadOnly):
-        raise FileNotFoundError(UI_FILE)
-    try:
-        w = QUiLoader().load(ui_file, parent)
-    finally:
-        ui_file.close()
-    if w is None:
-        raise RuntimeError(f"{UI_FILE.name} 를 불러오지 못했습니다")
-    return w
+def next_step(done: set[int]) -> int | None:
+    """아직 끝나지 않은 첫 단계(강조할 단계). 모두 끝났으면 None."""
+    return next((n for n in STEPS if n not in done), None)
 
 
-def _restyle(widget, **props) -> None:
-    """동적 속성(role·state·running …)을 바꾸고 스타일을 다시 입힘 — .ui 의 styleSheet 가 이 속성으로 꾸밈."""
-    for k, v in props.items():
-        widget.setProperty(k, v)
-    st = widget.style()
-    st.unpolish(widget)
-    st.polish(widget)
+def button_enabled(name: str, *, running: bool, session: bool, verified: bool) -> bool:
+    """버튼을 켤지(순수 함수 — Qt 없이 테스트)."""
+    if running:
+        return False
+    if name in NEEDS_SESSION and not session:
+        return False
+    return not (name in NEEDS_VERIFIED and not verified)
+
+
+def session_bar_state(*, session: bool, verify_failed: bool) -> str:
+    """세션 막대 상태: missing | failed(세션은 있으나 점검 실패) | ok."""
+    if not session:
+        return "missing"
+    return "failed" if verify_failed else "ok"
 
 
 def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
-    """(QApplication, 컨트롤러). 배치·문구·색은 admin_window.ui, 여기서는 동작만 연결합니다."""
+    """(QApplication, 창). 배치·문구·색은 admin_window.ui, 여기서는 동작과 상태만."""
     import time
 
-    from PySide6.QtCore import QProcess, Qt
+    from PySide6.QtCore import QDir, QFile, QIODevice, QProcess
     from PySide6.QtGui import QGuiApplication
+    from PySide6.QtUiTools import QUiLoader
     from PySide6.QtWidgets import (
         QApplication,
         QCheckBox,
+        QFrame,
         QLabel,
         QLineEdit,
+        QMainWindow,
         QMessageBox,
         QPlainTextEdit,
         QPushButton,
         QSpinBox,
+        QWidget,
     )
 
     ac, session_path, repo, cfg_display, data_dir = _load_config(config_path)
     env = child_env()
     app = QApplication.instance() or QApplication(sys.argv)
 
-    class Controller:
+    def load_ui() -> QWidget:
+        QDir.setSearchPaths("alfred", [str(ICON_DIR)])   # QSS 의 url(alfred:check.svg)
+        ui_file = QFile(str(UI_FILE))
+        if not ui_file.open(QIODevice.OpenModeFlag.ReadOnly):
+            raise FileNotFoundError(UI_FILE)
+        try:
+            w = QUiLoader().load(ui_file)
+        finally:
+            ui_file.close()
+        if w is None:
+            raise RuntimeError(f"{UI_FILE.name} 를 불러오지 못했습니다")
+        gone = [n for n in REQUIRED_WIDGETS if w.findChild(QWidget, n) is None]
+        if gone:
+            raise RuntimeError(f"{UI_FILE.name} 에 위젯이 없습니다: {', '.join(gone)}")
+        return w
+
+    def set_prop(widget: QWidget, name: str, value: str) -> None:
+        """동적 속성을 바꾸고 QSS 를 다시 적용(자식 선택자까지 — 카드 상태가 안의 배지·버튼 색을 정함)."""
+        if widget.property(name) == value:
+            return
+        widget.setProperty(name, value)
+        for x in (widget, *widget.findChildren(QWidget)):
+            x.style().unpolish(x)
+            x.style().polish(x)
+
+    class Window(QMainWindow):
         def __init__(self) -> None:
-            self.win = load_window()
-            self.win._controller = self        # 창이 살아 있는 동안 컨트롤러도(시그널 연결 유지)
-            missing_w = [n for n in REQUIRED_WIDGETS if self.win.findChild(object, n) is None]
-            if missing_w:
-                raise RuntimeError(f"{UI_FILE.name} 에 위젯이 없습니다: {', '.join(missing_w)}")
-            f = self.win.findChild
-            self.pill: QLabel = f(QLabel, "pillLabel")
-            self.copy_cb: QCheckBox = f(QCheckBox, "copyProfileCheck")
-            self.profile_edit: QLineEdit = f(QLineEdit, "profileEdit")
-            self.wait_spin: QSpinBox = f(QSpinBox, "waitSpin")
-            self.acc_edit: QLineEdit = f(QLineEdit, "accountEdit")
-            self.dev_edit: QLineEdit = f(QLineEdit, "deviceEdit")
-            self.min_spin: QSpinBox = f(QSpinBox, "minutesSpin")
-            self.dry_cb: QCheckBox = f(QCheckBox, "dryRunCheck")
-            self.stop_btn: QPushButton = f(QPushButton, "stopButton")
-            self.log: QPlainTextEdit = f(QPlainTextEdit, "logView")
-            self.action_buttons = [f(QPushButton, n) for n in ACTION_BUTTONS]
+            super().__init__()
+            self.setWindowTitle("Alfred 관리 도구")
             self.proc: QProcess | None = None
             self.started_at = 0.0
+            self.step: int | None = None      # 지금 실행 중인 단계
+            self.failed: int | None = None    # 마지막으로 실패한 단계
+            self.done: set[int] = set()       # 이 창에서 끝난 단계(1은 세션 파일로 판단)
 
-            # 실행 환경에 따라 바뀌는 글자
-            f(QLabel, "infoLabel").setText(
-                f"레포 {repo or '(미설정)'}   ·   설정 {cfg_display}   ·   데이터 {data_dir}")
-            f(QLabel, "sessionLabel").setText(f"세션 파일  {session_path}")
-            exists = session_path.exists()
-            state = f(QLabel, "stateLabel")
-            state.setText("● 세션 있음 — 바로 점검 · 업로드 가능" if exists
-                          else "● 세션 없음 — 먼저 ① ‘로그인 · 세션 저장’")
-            _restyle(state, state="ok" if exists else "missing")
-            miss = required_missing(ac)
-            banner = f(QLabel, "bannerLabel")
-            if miss:
-                banner.setText("⚠ 필수 Alfred 설정이 비어 있습니다: alfred." + ", alfred.".join(miss)
-                               + "   →   아래 ‘설정 편집기’로 채우세요(엉뚱한 카메라 수집 방지).")
-            banner.setVisible(bool(miss))
+            ui = load_ui()
+            self.setCentralWidget(ui)
+            self.setMinimumSize(ui.minimumSize())
+            self.resize(920, 820)
+            f = ui.findChild
+            self.pill: QLabel = f(QLabel, "pill")
+            self.session_bar: QFrame = f(QFrame, "sessionBar")
+            self.sess_state: QLabel = f(QLabel, "sess_state")
+            self.copy_cb: QCheckBox = f(QCheckBox, "copy_cb")
+            self.profile_edit: QLineEdit = f(QLineEdit, "profile_edit")
+            self.wait_spin: QSpinBox = f(QSpinBox, "wait_spin")
+            self.acc_edit: QLineEdit = f(QLineEdit, "acc_edit")
+            self.dev_edit: QLineEdit = f(QLineEdit, "dev_edit")
+            self.min_spin: QSpinBox = f(QSpinBox, "min_spin")
+            self.dry_cb: QCheckBox = f(QCheckBox, "dry_cb")
+            self.log: QPlainTextEdit = f(QPlainTextEdit, "log")
+            self.stop_btn: QPushButton = f(QPushButton, "stop_btn")
+            self.cards = {n: f(QFrame, f"step{n}") for n in STEPS}
+            self.badges = {n: f(QLabel, f"step{n}_badge") for n in STEPS}
+
+            self.actions_: dict[str, QPushButton] = {}
+            for name, slot in (
+                ("login_btn", self.on_login), ("verify_btn", self.on_verify),
+                ("secret_btn", self.on_secret), ("cloud_btn", self.on_cloud),
+                ("doctor_btn", self.on_doctor), ("view_btn", self.on_view),
+                ("upload_btn", self.on_upload), ("settings_btn", self.on_settings),
+                ("folder_btn", self.on_folder),
+            ):
+                b: QPushButton = f(QPushButton, name)
+                b.clicked.connect(slot)
+                self.actions_[name] = b
+            self.stop_btn.clicked.connect(self.on_stop)
+            f(QPushButton, "clear_btn").clicked.connect(self.log.clear)
+            f(QPushButton, "copy_btn").clicked.connect(self._copy_log)
+            self.dry_cb.toggled.connect(self._sync_dry)
+
+            f(QLabel, "info_lbl").setText(f"레포 {repo or '(미설정)'}  ·  설정 {cfg_display}")
+            path_lbl: QLabel = f(QLabel, "sess_lbl")
+            path_lbl.setText(str(session_path))
+            path_lbl.setToolTip(f"데이터 폴더  {data_dir}")
             self.acc_edit.setText(ac.expect_account)
             self.dev_edit.setText(ac.expect_device)
 
-            for b in [*self.action_buttons, self.stop_btn, f(QPushButton, "clearButton"),
-                      f(QPushButton, "copyButton")]:
-                b.setCursor(Qt.CursorShape.PointingHandCursor)
-            for name, slot in (
-                ("loginButton", self.on_login), ("verifyButton", self.on_verify),
-                ("secretButton", self.on_secret), ("cloudButton", self.on_cloud),
-                ("doctorButton", self.on_doctor), ("viewButton", self.on_view),
-                ("uploadButton", self.on_upload), ("settingsButton", self.on_settings),
-                ("folderButton", self.on_folder), ("stopButton", self.on_stop),
-                ("clearButton", self.log.clear), ("copyButton", self._copy_log),
-            ):
-                f(QPushButton, name).clicked.connect(slot)
-            self._set_running(False)
+            miss = required_missing(ac)
+            banner: QLabel = f(QLabel, "miss_banner")
+            banner.setVisible(bool(miss))
+            if miss:
+                banner.setText("⚠ 필수 Alfred 설정이 비어 있습니다: alfred."
+                               + ", alfred.".join(miss)
+                               + "   →   ‘설정 편집기’로 채우세요(엉뚱한 카메라 수집 방지).")
+
+            self._sync_dry(self.dry_cb.isChecked())
+            self._refresh()
 
         # -- 상태/로그 ----------------------------------------------------
         def append(self, text: str) -> None:
@@ -250,27 +290,74 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
         def _copy_log(self) -> None:
             QGuiApplication.clipboard().setText(self.log.toPlainText())
 
-        def _set_running(self, running: bool) -> None:
-            for b in self.action_buttons:
-                b.setEnabled(not running)
-            self.stop_btn.setEnabled(running)
+        def _sync_dry(self, dry: bool) -> None:
+            """dry-run 여부를 버튼 글자·색에 드러냅니다(누르기 전에 결과를 알 수 있게)."""
+            live = "false" if dry else "true"
+            cloud, upload = self.actions_["cloud_btn"], self.actions_["upload_btn"]
+            cloud.setText("시험 녹화 실행" if dry else "녹화하고 업로드")
+            upload.setText("조각 업로드 (시험)" if dry else "조각 업로드 (실제)")
+            set_prop(cloud, "live", live)
+            set_prop(upload, "live", live)
+
+        def _refresh(self) -> None:
+            """세션 파일·실행 상태를 다시 읽어 화면 전체에 반영(작업이 끝날 때마다)."""
+            running = self.proc is not None
+            exists = session_path.exists()
+            if exists:
+                self.done.add(1)
+            else:
+                self.done -= {1, 2, 3}
+
+            verified = 2 in self.done
+            verify_failed = self.failed == 2
+            set_prop(self.session_bar, "state", session_bar_state(session=exists, verify_failed=verify_failed))
+            if not exists:
+                text = "● 세션 없음 — 1단계부터 시작하세요"
+            elif verify_failed:
+                text = "● 세션 있음 · 점검 실패 — 계정·기기가 기대값과 다릅니다(1단계 다시 또는 기대값 확인)"
+            elif verified:
+                text = "● 세션 있음 · 점검 통과"
+            else:
+                text = "● 세션 있음 — 2단계에서 점검하세요"
+            self.sess_state.setText(text)
+            set_prop(self.pill, "state", "running" if running else "idle")
             self.pill.setText("● 실행 중…" if running else "● 대기 중")
-            _restyle(self.pill, running="true" if running else "false")
+
+            nxt = next_step(self.done)
+            for n in STEPS:
+                if running and n == self.step:
+                    state, mark = "running", "…"
+                elif n == self.failed:
+                    state, mark = "failed", "!"
+                elif n in self.done:
+                    state, mark = "done", "✓"
+                else:
+                    state, mark = ("next" if n == nxt else "todo"), str(n)
+                set_prop(self.cards[n], "state", state)
+                self.badges[n].setText(mark)
+
+            for name, b in self.actions_.items():
+                b.setEnabled(button_enabled(name, running=running, session=exists, verified=verified))
+            secret = self.actions_["secret_btn"]
+            secret.setToolTip("gh 로 세션 시크릿을 설정합니다(외부 전송 — 확인 후 실행)." if verified
+                              else "2단계 세션 점검을 통과해야 올릴 수 있습니다(신원 게이트).")
+            self.stop_btn.setEnabled(running)
 
         def _confirm(self, text: str) -> bool:
-            btn = QMessageBox.question(self.win, "확인", text,
-                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            btn = QMessageBox.question(self, "확인", text,
+                                       QMessageBox.StandardButton.Yes
+                                       | QMessageBox.StandardButton.No)
             return btn == QMessageBox.StandardButton.Yes
 
         # -- 실행 ---------------------------------------------------------
-        def _start(self, argv: list[str], title: str) -> None:
+        def _start(self, argv: list[str], title: str, step: int | None = None) -> None:
             if self.proc is not None:
                 self.append("[관리] 이미 실행 중입니다. 중지 후 다시 시도하세요.")
                 return
             self.started_at = time.monotonic()
             self.append(f"\n──[{time.strftime('%H:%M:%S')}] {title}")
             self.append("    $ " + " ".join(argv))
-            proc = QProcess(self.win)
+            proc = QProcess(self)
             proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
             penv = proc.processEnvironment()
             for k, v in env.items():
@@ -281,21 +368,37 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             proc.finished.connect(self._finished)
             proc.errorOccurred.connect(self._errored)
             self.proc = proc
-            self._set_running(True)
+            self.step = step
+            if step is not None:
+                self.failed = None
+                self.done -= {n for n in STEPS if n >= step}   # 다시 하면 뒤 단계도 다시
+            self._refresh()
             proc.start(argv[0], argv[1:])
 
         def _finished(self, code: int, _status) -> None:
             dt = time.monotonic() - self.started_at
             self.append(f"  → {'완료' if code == 0 else '실패'} (코드 {code}, {dt:.1f}s)")
             self.proc = None
-            self._set_running(False)
+            self._settle(code == 0 and _status == QProcess.ExitStatus.NormalExit)
+
+        def _settle(self, ok: bool) -> None:
+            """끝난 작업의 결과를 단계 표시에 반영."""
+            if self.step is not None:
+                if ok:
+                    self.done.add(self.step)
+                    if self.failed == self.step:     # 같은 단계가 다시 성공하면 실패 표시도 지움
+                        self.failed = None
+                else:
+                    self.failed = self.step
+                self.step = None
+            self._refresh()
 
         def _errored(self, _err) -> None:
             p = self.proc
             if p is not None:
                 self.append("  → 실행 실패: " + p.errorString() + " (gh/도구 설치 확인)")
             self.proc = None
-            self._set_running(False)
+            self._settle(False)
 
         def on_stop(self) -> None:
             if self.proc is not None:
@@ -312,12 +415,12 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
         def on_login(self) -> None:
             self._start(self._av("login", copy_profile=self.copy_cb.isChecked(),
                                   chrome_profile=self.profile_edit.text().strip() or "Default",
-                                  wait=self.wait_spin.value()), "로그인 · 세션 저장")
+                                  wait=self.wait_spin.value()), "로그인 · 세션 저장", step=1)
 
         def on_verify(self) -> None:
             self._start(self._av("verify-session",
                                   expect_account=self.acc_edit.text().strip(),
-                                  expect_device=self.dev_edit.text().strip()), "세션 점검")
+                                  expect_device=self.dev_edit.text().strip()), "세션 점검", step=2)
 
         def on_view(self) -> None:
             self._start(self._av("view", minutes=1,
@@ -325,13 +428,16 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
                                   expect_device=self.dev_edit.text().strip()), "라이브뷰 열기")
 
         def on_secret(self) -> None:
+            if 2 not in self.done:                    # 버튼이 잠겨 있지만 한 번 더(신원 게이트)
+                self.append("[관리] 2단계 세션 점검을 먼저 통과하세요(엉뚱한 계정·카메라 세션 방지).")
+                return
             if not repo:
                 self.append("[관리] 레포가 설정되지 않았습니다(alfred.owner/repo 또는 github).")
                 return
             if not self._confirm(f"세션을 GitHub 시크릿(ALFRED_SESSION_B64)으로 올립니다.\n"
                                  f"레포: {repo}\n계속할까요?"):
                 return
-            self._start(self._av("session-secret", repo=repo), "시크릿 업로드")
+            self._start(self._av("session-secret", repo=repo), "시크릿 업로드", step=3)
 
         def on_upload(self) -> None:
             self._start(self._av("upload", dry_run=self.dry_cb.isChecked()), "조각 업로드")
@@ -344,7 +450,8 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             if not dry and not self._confirm(
                     f"실제 업로드로 클라우드 녹화를 실행합니다(릴리스 쓰기).\n레포: {repo}\n계속할까요?"):
                 return
-            self._start(gh_workflow_argv(repo, self.min_spin.value(), dry), "클라우드 녹화 실행")
+            self._start(gh_workflow_argv(repo, self.min_spin.value(), dry), "클라우드 녹화 실행",
+                        step=4)
 
         def on_settings(self) -> None:
             self._start(timetable_edit_argv(), "설정 편집기 열기")
@@ -357,13 +464,13 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             else:
                 self.append(f"[관리] 폴더: {folder}")
 
-    return app, Controller()
+    return app, Window()
 
 
 def run(config_path: str | None = None, *, _exec: bool = True) -> int:
     # _exec=False 는 테스트 스모크 — 창만 만들고 반환
-    app, ctl = build_window(config_path)
-    ctl.win.show()
+    app, win = build_window(config_path)
+    win.show()
     if not _exec:
         return 0
     return app.exec()
