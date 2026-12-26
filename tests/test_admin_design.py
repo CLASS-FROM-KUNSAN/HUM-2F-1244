@@ -60,8 +60,8 @@ def test_every_class_in_markup_is_defined():
     ("text-2", "bg"), ("text-2", "surface"), ("text-2", "raised"), ("text-2", "info-bg"), ("text-2", "bad-bg"),
     ("text-2", "inset"), ("info-text", "bg"), ("info-text", "info-bg"), ("ok-text", "ok-bg"), ("ok-text", "ok-fill"),
     ("ok-text", "surface"), ("warn-text", "warn-bg"), ("warn-text", "surface"), ("warn-text", "info-bg"),
-    ("bad-text", "bad-bg"), ("bad-text", "bad-fill"), ("bad-text", "surface"), ("on-fill", "info-fill"),
-    ("on-fill", "info-fill-2"), ("on-fill", "warn-fill"), ("on-fill", "warn-fill-2")])
+    ("bad-text", "bad-bg"), ("bad-text", "bad-fill"), ("bad-text", "surface"), ("on-primary", "info-fill"),
+    ("on-primary", "info-fill-2"), ("on-fill", "warn-fill"), ("on-fill", "warn-fill-2")])
 def test_text_contrast(fg, bg, theme):
     assert contrast(fg, bg, theme) >= 4.5
 

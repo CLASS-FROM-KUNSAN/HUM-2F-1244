@@ -32,10 +32,10 @@ main.week{max-width:var(--w-week)}
 /* 버튼: 기본 · primary(다음 할 일 하나) · warn(실제로 나감) · danger(멈춤·삭제) · quiet */
 .btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;height:var(--tap);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-m);background:none;color:var(--text);font:inherit;font-size:var(--fs-s);white-space:nowrap;cursor:pointer}
 .btn:hover{background:var(--raised)}
-.btn-primary,.btn-warn{color:var(--on-fill);font-weight:700}
-.btn-primary{background:var(--info-fill);border-color:var(--info-fill)}
+.btn-primary,.btn-warn{font-weight:700}
+.btn-primary{color:var(--on-primary);background:var(--info-fill);border-color:var(--info-fill)}
 .btn-primary:hover{background:var(--info-fill-2)}
-.btn-warn{background:var(--warn-fill);border-color:var(--warn-fill)}
+.btn-warn{color:var(--on-fill);background:var(--warn-fill);border-color:var(--warn-fill)}
 .btn-warn:hover{background:var(--warn-fill-2)}
 .btn-danger{border-color:var(--bad-line);color:var(--bad-text)}
 .btn-danger:hover{background:var(--bad-fill)}
@@ -68,7 +68,7 @@ button.step-head:hover{background:var(--raised)}
 .step-body{display:grid;gap:var(--s3);padding:0 var(--s4) var(--s4)}
 .badge{flex:none;display:grid;place-items:center;width:var(--badge);height:var(--badge);border-radius:var(--r-full);background:var(--raised);color:var(--text-2);font-size:var(--fs-s);font-weight:700}
 .step[data-state=next]{border-color:var(--info-line);background:var(--info-bg)}
-.step[data-state=next] .badge{background:var(--info-fill);color:var(--on-fill)}
+.step[data-state=next] .badge{background:var(--info-fill);color:var(--on-primary)}
 .step[data-state=running]{border-color:var(--warn-line)}
 .step[data-state=running] .badge,.step[data-state=running] .step-sum{color:var(--warn-text)}
 .step[data-state=running] .badge{background:var(--warn-bg)}
@@ -118,7 +118,7 @@ input::placeholder{color:var(--text-off)}
 /* 시간표: 넓으면 주간 표, 좁으면 요일별 목록 */
 .grid{display:grid;border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);overflow:hidden}
 .grid .dh{background:var(--raised);height:var(--tap);display:grid;place-items:center;border-bottom:1px solid var(--line);font-size:var(--fs-s);font-weight:700}
-.grid .dh[data-today]{background:var(--info-fill);color:var(--on-fill)}
+.grid .dh[data-today]{background:var(--info-fill);color:var(--on-primary)}
 .grid .dh+.col{background:var(--bg)}
 .grid .col{position:relative}
 .grid .col+.col,.grid .dh+.dh{border-left:1px solid var(--line)}
@@ -157,7 +157,7 @@ fieldset{display:grid;gap:var(--s1);min-width:0;margin:0;padding:0;border:0}
 .pick label,.swatches label{position:relative;cursor:pointer}
 .pick input,.swatches input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
 .pick span,.swatches span{display:grid;place-items:center;height:var(--tap);border:1px solid var(--line-strong);border-radius:var(--r-m);color:var(--text)}
-.pick :checked+span{background:var(--info-fill);border-color:var(--info-line);color:var(--on-fill);font-weight:700}
+.pick :checked+span{background:var(--info-fill);border-color:var(--info-line);color:var(--on-primary);font-weight:700}
 .swatches :checked+span{outline:2px solid var(--text);outline-offset:2px}
 .swatches :checked+span::after{content:"✓";color:var(--on-fill);font-size:var(--fs-l);font-weight:700;text-shadow:0 0 2px var(--shade),0 0 2px var(--shade)}
 .pick :focus-visible+span,.swatches :focus-visible+span{outline:2px solid var(--info-text);outline-offset:2px}

@@ -7,10 +7,10 @@ import hashlib
 import html
 
 CSS = """
-:root{color-scheme:dark light;--bg:#1f1916;--surface:#2a221d;--inset:#17120f;--line:#43372f;--line-strong:#8f7a69;--text:#f5ece0;--text-2:#cdbba8;
---info-text:#e8c79c;--info-line:#c79a6b;--info-fill:#8a5a3c;--bad-text:#f5b0a6;--bad-line:#c9574a}
+:root{color-scheme:dark light;--bg:#181817;--surface:#222220;--inset:#111110;--line:#393835;--line-strong:#85817a;--text:#f3ece1;--text-2:#bdb6ab;
+--info-text:#e6cba3;--info-line:#c9a878;--info-fill:#dcbf95;--on-primary:#1d1a17;--bad-text:#f7b3a8;--bad-line:#d0604f}
 @media(prefers-color-scheme:light){:root{--bg:#fff8ed;--surface:#fffdf9;--inset:#ffffff;--line:#eadccb;--line-strong:#8a6e5a;--text:#2f2a26;--text-2:#6b5646;
---info-text:#7a4b2c;--info-fill:#7a5c45;--info-line:#8a6e5a;--bad-text:#9c3526;--bad-line:#b44e3a}}
+--info-text:#7a4b2c;--info-fill:#7a5c45;--on-primary:#ffffff;--info-line:#8a6e5a;--bad-text:#9c3526;--bad-line:#b44e3a}}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
@@ -21,7 +21,7 @@ p{margin:0 0 16px;color:var(--text-2);font-size:14px}
 label{display:block;margin:0 0 4px;font-size:14px}
 input{width:100%;min-height:44px;margin:0 0 16px;padding:0 12px;font:inherit;color:inherit;background:var(--inset);border:1px solid var(--line-strong);border-radius:8px}
 button{min-height:44px;padding:0 16px;font:inherit;color:var(--text);background:transparent;border:1px solid var(--line-strong);border-radius:8px;cursor:pointer}
-button.go{width:100%;color:#fff;font-weight:bold;background:var(--info-fill);border-color:var(--info-fill)}
+button.go{width:100%;color:var(--on-primary);font-weight:bold;background:var(--info-fill);border-color:var(--info-fill)}
 :focus-visible{outline:2px solid var(--info-text);outline-offset:2px}
 .bad{color:var(--bad-text)}
 ol{list-style:none;margin:16px 0 0;padding:0}
