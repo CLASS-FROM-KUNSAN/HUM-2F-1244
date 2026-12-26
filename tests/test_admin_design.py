@@ -94,6 +94,12 @@ def test_ios_date_and_time_boxes_are_drawn_like_the_others():
     assert not re.search(r"repeat\(\d+,1fr\)|:1fr 1fr", UI), "1fr 은 내용보다 좁아지지 않음 → minmax(0,1fr)"
 
 
+def test_the_windows_timetable_uses_the_light_colors():
+    text = (STATIC.parents[1] / "timetable" / "gui.py").read_text(encoding="utf-8")
+    warm = dict(re.findall(r'"(\w+)": "(#[0-9a-f]{6})"', text.split("WARM = {")[1].split("}")[0]))
+    assert len(warm) == 11 and set(warm.values()) <= set(THEMES["light"].values())
+
+
 def test_dialog_buttons_and_errors_stay_in_view():
     assert "position:sticky" in re.search(r"\.dialog-acts\{([^}]*)\}", UI).group(1)
     for i in ("ed", "hd"):

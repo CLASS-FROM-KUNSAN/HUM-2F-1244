@@ -117,8 +117,9 @@ input::placeholder{color:var(--text-off)}
 
 /* 시간표: 넓으면 주간 표, 좁으면 요일별 목록 */
 .grid{display:grid;border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);overflow:hidden}
-.grid .dh{height:var(--tap);display:grid;place-items:center;border-bottom:1px solid var(--line);font-size:var(--fs-s);font-weight:700}
-.grid .dh[data-today]{color:var(--info-text)}
+.grid .dh{background:var(--raised);height:var(--tap);display:grid;place-items:center;border-bottom:1px solid var(--line);font-size:var(--fs-s);font-weight:700}
+.grid .dh[data-today]{background:var(--info-fill);color:var(--on-fill)}
+.grid .dh+.col{background:var(--bg)}
 .grid .col{position:relative}
 .grid .col+.col,.grid .dh+.dh{border-left:1px solid var(--line)}
 .grid .hr{position:absolute;left:0;right:0;border-top:1px solid var(--line)}

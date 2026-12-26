@@ -7,10 +7,10 @@ import hashlib
 import html
 
 CSS = """
-:root{color-scheme:dark light;--bg:#0e1524;--surface:#151e30;--inset:#0a101d;--line:#26324a;--line-strong:#5a6c8e;--text:#e6ebf5;--text-2:#9fb0ca;
---info-text:#93c5fd;--info-line:#3b82f6;--info-fill:#2563eb;--bad-text:#fca5a5;--bad-line:#c2414b}
-@media(prefers-color-scheme:light){:root{--bg:#f4f6fb;--surface:#ffffff;--inset:#ffffff;--line:#d3dbe8;--line-strong:#7083a3;--text:#16203a;--text-2:#4a5a78;
---info-text:#1d4ed8;--info-line:#2563eb;--bad-text:#b01e2b;--bad-line:#d03a46}}
+:root{color-scheme:dark light;--bg:#1f1916;--surface:#2a221d;--inset:#17120f;--line:#43372f;--line-strong:#8f7a69;--text:#f5ece0;--text-2:#cdbba8;
+--info-text:#e8c79c;--info-line:#c79a6b;--info-fill:#8a5a3c;--bad-text:#f5b0a6;--bad-line:#c9574a}
+@media(prefers-color-scheme:light){:root{--bg:#fff8ed;--surface:#fffdf9;--inset:#ffffff;--line:#eadccb;--line-strong:#8a6e5a;--text:#2f2a26;--text-2:#6b5646;
+--info-text:#7a4b2c;--info-fill:#7a5c45;--info-line:#8a6e5a;--bad-text:#9c3526;--bad-line:#b44e3a}}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
