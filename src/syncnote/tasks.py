@@ -542,8 +542,8 @@ def spawn_background(repo: Path | None = None) -> bool:
     _write_stamp(repo, Status(checked=True, missing=["(확인 중)"]), note="spawned")
     env = dict(os.environ)
     env["PYTHONPATH"] = str(repo / "src") + os.pathsep + env.get("PYTHONPATH", "")
-    flags = (_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
-             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    # DETACHED_PROCESS 와 같이 쓰면 CREATE_NO_WINDOW 가 무시돼 검은 창이 뜸(inventory.spawn_collector 참고)
+    flags = _NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
         subprocess.Popen([sys.executable, "-m", "syncnote", "tasks", "ensure", "--auto"],
                          cwd=str(repo), env=env, stdin=subprocess.DEVNULL,
