@@ -940,22 +940,6 @@ schedule_at = ""
 #   다시 쓰고, 손으로 적은 [[recording.timetable]] 은 주석 처리합니다.
 
 
-# =====================================================================
-#  2-1. 실시간 오디오 송출 (Tailscale 망 안에서만)
-#
-#   python -m syncnote stream start          지금 송출 (링크 -> GitHub 이슈)
-#   python -m syncnote stream schedule       시간표대로 수업마다 송출
-#   python -m syncnote stream link           링크가 어떻게 만들어질지 미리 보기
-#   python -m syncnote stream cleanup        비정상 종료로 남은 tailscale serve 정리
-#
-# 소리를 mp3/aac 로 인코딩해 내장 서버(또는 Icecast)로 내보내고,
-# Tailscale 로 같은 tailnet 의 기기만 들을 수 있게 합니다. 링크가 생길
-# 때마다(시작할 때, 기기 주소가 바뀔 때) 저장소 이슈로 올립니다.
-# 자세한 내용: docs/STREAMING.md
-#
-# 주의: 강의 소리는 교수와 학교의 저작물입니다. tailnet 밖(funnel)으로
-#       내보내거나 public 저장소에 링크를 올리면 공중송신이 됩니다.
-# =====================================================================
 [incidents]
 # 실패·오류를 빠짐없이 GitHub 이슈로 올립니다(src/syncnote/incidents.py). 녹화·녹음·업로드·업데이트
 # (병합 충돌 포함)·작업 등록·송출·수집에서 오류(ERROR)는 전부, 경고는 실패를 뜻하는 것만.
@@ -1044,6 +1028,22 @@ restart_tasks = true
 #   모듈만 새 코드가 됩니다. 수업 중 그 위험을 피하고 싶으면 false 로 두세요.
 while_recording = true
 
+# =====================================================================
+#  2-1. 실시간 오디오 송출 (Tailscale 망 안에서만)
+#
+#   python -m syncnote stream start          지금 송출 (링크 -> GitHub 이슈)
+#   python -m syncnote stream schedule       시간표대로 수업마다 송출
+#   python -m syncnote stream link           링크가 어떻게 만들어질지 미리 보기
+#   python -m syncnote stream cleanup        비정상 종료로 남은 tailscale serve 정리
+#
+# 소리를 mp3/aac 로 인코딩해 내장 서버(또는 Icecast)로 내보내고,
+# Tailscale 로 같은 tailnet 의 기기만 들을 수 있게 합니다. 링크가 생길
+# 때마다(시작할 때, 기기 주소가 바뀔 때) 저장소 이슈로 올립니다.
+# 자세한 내용: docs/STREAMING.md
+#
+# 주의: 강의 소리는 교수와 학교의 저작물입니다. tailnet 밖(funnel)으로
+#       내보내거나 public 저장소에 링크를 올리면 공중송신이 됩니다.
+# =====================================================================
 [stream]
 # 송출 서버 종류. 가능한 값:
 # "builtin" : 내장 HTTP 오디오 서버. 설치할 것이 없습니다.          [기본·권장]

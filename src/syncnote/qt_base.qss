@@ -45,6 +45,8 @@ QPushButton[role="danger"] { border-color:#d0604f; color:#f7b3a8; }
 QPushButton[role="danger"]:hover { background:#321d1a; }
 QPushButton:disabled, QPushButton[role]:disabled { background:transparent; border-color:#393835; color:#8d8880; }
 QDialogButtonBox QPushButton { min-width:64px; }
+QMessageBox { messagebox-information-icon:url(alfred:info.svg); messagebox-warning-icon:url(alfred:warn.svg);
+  messagebox-critical-icon:url(alfred:bad.svg); messagebox-question-icon:url(alfred:ask.svg); }
 QMessageBox QPushButton { min-width:64px; }
 
 /* 색 고르기 동그라미(바탕색은 gui.py 가 넣음) */
@@ -67,6 +69,17 @@ QAbstractSpinBox::up-button { subcontrol-origin:border; subcontrol-position:top 
 QAbstractSpinBox::down-button { subcontrol-origin:border; subcontrol-position:bottom right; width:22px; border:none; }
 QAbstractSpinBox::up-arrow { image:url(alfred:up.svg); width:9px; height:9px; }
 QAbstractSpinBox::down-arrow { image:url(alfred:down.svg); width:9px; height:9px; }
+/* 날짜 칸과 달력 */
+QDateEdit::drop-down { subcontrol-origin:border; subcontrol-position:center right; width:26px; border:none; }
+QDateEdit::down-arrow { image:url(alfred:down.svg); width:10px; height:10px; }
+QCalendarWidget QWidget#qt_calendar_navigationbar { background:#31302d; }
+QCalendarWidget QToolButton { background:transparent; color:#f3ece1; border:none; border-radius:6px; padding:5px 8px; font-weight:bold; }
+QCalendarWidget QToolButton:hover { background:#2b2822; }
+QCalendarWidget QToolButton::menu-indicator { image:none; }
+QCalendarWidget QToolButton#qt_calendar_prevmonth { qproperty-icon:url(alfred:left.svg); }
+QCalendarWidget QToolButton#qt_calendar_nextmonth { qproperty-icon:url(alfred:right.svg); }
+QCalendarWidget QAbstractItemView { border:none; border-radius:0; }
+QCalendarWidget QAbstractItemView:disabled { color:#8d8880; }   /* 앞뒤 달의 날짜 */
 QCheckBox { spacing:8px; padding:3px 0; }
 QCheckBox::indicator, QAbstractItemView::indicator { width:16px; height:16px; border:1px solid #85817a; border-radius:4px; background:#111110; }
 QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color:#e6cba3; }

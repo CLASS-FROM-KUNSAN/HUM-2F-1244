@@ -96,3 +96,117 @@ def test_open_windows_follow_the_switch(app, tmp_path, monkeypatch):
     assert T.mode() == "dark" and T.TOKENS["dark"]["bg"] in w.ui.styleSheet()
     for x in (f, t, w):
         x.close()
+
+
+# --- 2026-12-27 전수 점검에서 찾은 것 -------------------------------------------------------
+def _modal(app, fn, look):
+    from PySide6.QtCore import QTimer
+    got = []
+
+    def go():
+        d = app.activeModalWidget()
+        try:
+            got.append(look(d))
+        finally:
+            d.reject()
+    QTimer.singleShot(30, go)
+    fn()
+    return got[0]
+
+
+def _filled(b) -> bool:
+    return b.grab().toImage().pixelColor(8, b.height() // 2) == T.color("info-fill")
+
+
+def test_primary_button_is_filled_even_when_the_box_made_it(app):
+    """QDialogButtonBox 가 만든 버튼은 이미 모양이 입혀져 있어 속성만 바꾸면 색이 안 들어갔음."""
+    from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit, QWidget
+
+    from syncnote.timetable import gui
+    T.set_mode("light")
+    w = QWidget()
+
+    def ok(d):
+        for t in d.findChildren(QPlainTextEdit):
+            t.setPlainText("5/5 어린이날")
+        app.processEvents()
+        return _filled(d.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok))
+    assert _modal(app, lambda: gui.ask_holiday_paste(w), ok) and _modal(app, lambda: gui.ask_holiday(w), ok)
+
+
+def test_calendar_weekends_are_not_pure_red(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDateEdit, QWidget
+
+    from syncnote.timetable import gui
+    T.set_mode("dark")
+    w = QWidget()
+    c = _modal(app, lambda: gui.ask_holiday(w), lambda d: d.findChild(QDateEdit).calendarWidget()
+               .weekdayTextFormat(Qt.DayOfWeek.Sunday).foreground().color().name())
+    assert c == T.TOKENS["dark"]["text-2"]
+
+
+def test_wheel_does_not_change_a_value_while_scrolling(app):
+    """칸은 안 바뀌고, 바깥 화면은 그대로 굴러가야 함. 눌러서 고른 칸에서는 바뀜."""
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget
+    if not hasattr(QTest, "wheelEvent"):
+        pytest.skip("이 PySide6 에는 QTest.wheelEvent 가 없음")
+    area, body = QScrollArea(), QWidget()
+    lay = QVBoxLayout(body)
+    first, spin = QLineEdit(), T.no_wheel(QSpinBox())
+    spin.setValue(5)
+    lay.addWidget(first)
+    lay.addWidget(spin)
+    lay.addStretch(1)
+    body.setMinimumHeight(900)
+    area.setWidget(body)
+    area.resize(200, 200)
+    area.show()
+    first.setFocus()
+    app.processEvents()
+
+    def wheel():
+        QTest.wheelEvent(area.windowHandle(), QPointF(spin.mapTo(area, QPoint(5, 5))), QPoint(0, -120))
+        app.processEvents()
+    wheel()
+    assert spin.value() == 5 and area.verticalScrollBar().value() > 0
+    area.verticalScrollBar().setValue(0)
+    spin.setFocus()
+    wheel()
+    assert spin.value() == 4
+    area.close()
+
+
+def test_alfred_window_scrolls_instead_of_squashing(app, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QLineEdit
+
+    from syncnote.alfred import admin_gui as a
+    ac = SimpleNamespace(expect_account="", expect_device="", owner="o", repo="r")
+    monkeypatch.setattr(a, "_load_config", lambda cp: (ac, tmp_path / "s.json", "o/r", "c", str(tmp_path)))
+    monkeypatch.setattr(a, "required_missing", lambda ac: ["expect_account"])
+    _app, w = a.build_window(None)
+    w.show()
+    w.resize(900, 480)
+    app.processEvents()
+    for n in ("profile_edit", "acc_edit", "dev_edit"):
+        e = w.ui.findChild(QLineEdit, n)
+        assert e.height() >= e.minimumHeight() and e.parentWidget().rect().contains(e.geometry()), n
+    assert w.centralWidget().verticalScrollBar().maximum() > 0
+    w.close()
+
+
+def test_settings_titles_are_words():
+    from pathlib import Path
+
+    from syncnote import settings_schema as S
+    from syncnote.timetable.config_wizard import _plain
+    secs = {s.path: s for s in S.parse((Path(__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8"))}
+    assert all(any(ch.isalnum() for ch in s.title) and "───" not in s.title + s.doc for s in secs.values())
+    assert secs["stream"].title.startswith("실시간 오디오 송출") and "이슈" in secs["incidents"].title
+    assert secs["admin_server"].title.startswith("상시 관리 서버") and secs["alfred"].title.startswith("Alfred 카메라")
+    assert _plain("뒤부터 **1분마다** 합니다") == "뒤부터 1분마다 합니다"
+    assert _plain("**/a, **/b") == "**/a, **/b"

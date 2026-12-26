@@ -48,8 +48,9 @@ from PySide6.QtGui import (
     QFont,
     QKeySequence,
     QPainter,
-    QPalette,
+    QPainterPath,
     QPen,
+    QTextCharFormat,
     QUndoCommand,
     QUndoStack,
 )
@@ -57,6 +58,7 @@ from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCalendarWidget,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -108,16 +110,11 @@ PX_PER_MIN = 1.0
 SNAP = 5
 MIN_LEN = 10
 RESIZE_GRIP = 7
+STRIPE = 4              # 수업 블록 왼쪽 색 띠
 
 
 def snap(minute: float) -> int:
     return int(round(minute / SNAP) * SNAP)
-
-
-def _text_color(bg: QColor) -> QColor:
-    # 밝은 블록 위에는 검정 글씨. (YIQ 휘도)
-    y = (bg.red() * 299 + bg.green() * 587 + bg.blue() * 114) / 1000
-    return QColor("#1B1B1B") if y > 170 else QColor("#FFFFFF")
 
 
 # ---------------------------------------------------------------------------
@@ -148,10 +145,8 @@ class CourseBlock(QGraphicsRectItem):
         self.setAcceptHoverEvents(True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
         self.setZValue(10)
-        bg = QColor(course.color)
-        bg.setAlpha(225)
-        self.setBrush(QBrush(bg))
-        self.setPen(QPen(qt_theme.color("bad-line"), 2.5) if warn else QPen(bg.darker(130), 1))
+        self.setBrush(QBrush(scene.theme.band))
+        self.setPen(QPen(qt_theme.color("warn-text"), 2) if warn else QPen(Qt.PenStyle.NoPen))
         tip = f"{course.name}\n{course.days_text}  {course.time_text}"
         if course.room:
             tip += f"\n{course.room}"
@@ -164,7 +159,7 @@ class CourseBlock(QGraphicsRectItem):
         # 참조를 붙잡아 둡니다. 지역 변수로만 두면 PySide 가 Python 쪽 객체를
         # 정리하면서 자식 아이템이 같이 사라져 블록에 글자가 안 나옵니다.
         self.label = label = QGraphicsTextItem(self)
-        label.setDefaultTextColor(_text_color(bg))
+        label.setDefaultTextColor(scene.theme.text)
         lines = [f"<b>{_esc(course.name)}</b>"]
         if rect.height() >= 44 and course.room:
             lines.append(_esc(course.room))
@@ -174,11 +169,27 @@ class CourseBlock(QGraphicsRectItem):
         f = QFont()
         f.setPointSizeF(8.5)
         label.setFont(f)
-        label.setTextWidth(rect.width() - 6)
-        label.setPos(rect.x() + 2, rect.y() + 1)
+        label.setTextWidth(rect.width() - STRIPE - 4)
+        label.setPos(rect.x() + STRIPE + 1, rect.y() + 1)
         self._mode = ""
         self._press = None
         self._orig = QRectF(rect)
+
+    def paint(self, painter, option, widget=None) -> None:
+        """관리 서버 화면과 같은 모양: 옅은 바탕, 왼쪽에 수업 색 띠. 겹치면 테두리."""
+        r = self.rect()
+        shape = QPainterPath()
+        shape.addRoundedRect(r, 4, 4)
+        painter.save()
+        painter.setClipPath(shape)
+        painter.fillRect(r, self.brush())
+        painter.fillRect(QRectF(r.x(), r.y(), STRIPE, r.height()), QColor(self.course.color))
+        painter.restore()
+        pen = QPen(qt_theme.color("info-line"), 2) if self.isSelected() else self.pen()
+        if pen.style() != Qt.PenStyle.NoPen:
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(r.adjusted(1, 1, -1, -1), 4, 4)
 
     # -- 마우스 ---------------------------------------------------------
     def _near_bottom(self, y: float) -> bool:
@@ -270,7 +281,7 @@ def _mix(a: QColor, b: QColor, t: float) -> QColor:
 
 @dataclass(frozen=True)
 class Theme:
-    """격자 색. 고정색 대신 지금 시스템 팔레트(라이트/다크)에서 뽑습니다."""
+    """격자 색(qt_theme 의 지금 색). 관리 서버의 주간 시간표와 같은 이름을 씀."""
     bg: QColor
     text: QColor
     dim: QColor
@@ -278,26 +289,16 @@ class Theme:
     half: QColor
     weekend: QColor
     accent: QColor
+    on_accent: QColor
+    band: QColor           # 요일 줄과 수업 블록 바탕
     dark: bool
 
     @classmethod
     def current(cls) -> Theme:
-        app = QApplication.instance()
-        pal = app.palette() if app is not None else QPalette()
-        bg = pal.color(QPalette.ColorRole.Base)
-        text = pal.color(QPalette.ColorRole.Text)
-        hi = pal.color(QPalette.ColorRole.Highlight)
-        dark = bg.lightness() < 128
-        return cls(
-            bg=bg, text=text,
-            dim=_mix(text, bg, 0.45),
-            grid=_mix(text, bg, 0.82 if dark else 0.88),
-            half=_mix(text, bg, 0.90 if dark else 0.94),
-            weekend=_mix(text, bg, 0.96 if dark else 0.98),
-            # 강조색(오늘 요일)은 다크 배경에서 어두우면 안 보여 밝게 올립니다.
-            accent=(hi.lighter(160) if dark and hi.lightness() < 150 else hi),
-            dark=dark,
-        )
+        c = qt_theme.color
+        bg, line = c("surface"), c("line")
+        return cls(bg=bg, text=c("text"), dim=c("text-2"), grid=line, half=_mix(line, bg, 0.6), weekend=c("bg"),
+                   accent=c("info-fill"), on_accent=c("on-primary"), band=c("raised"), dark=bg.lightness() < 128)
 
 
 def _lanes(items: list[tuple[int, M.Course]]) -> list[tuple[int, M.Course, int, int]]:
@@ -394,15 +395,18 @@ class TimetableScene(QGraphicsScene):
         head_font = QFont()
         head_font.setBold(True)
         today = date.today().weekday()
+        no_pen = QPen(Qt.PenStyle.NoPen)
+        self.addRect(QRectF(0, 0, width, HEADER_H), no_pen, QBrush(th.band))
         for i, d in enumerate(self.days):
             x = TIME_W + i * DAY_W
+            is_today = M.DAY_INDEX[d] == today
+            if is_today:
+                self.addRect(QRectF(x, 0, DAY_W, HEADER_H), no_pen, QBrush(th.accent))
             if M.DAY_INDEX[d] >= 5:
                 self.addRect(QRectF(x, HEADER_H, DAY_W, bottom - HEADER_H),
                              QPen(Qt.PenStyle.NoPen), QBrush(th.weekend))
             t = self.addText(M.DAY_KR[M.DAY_INDEX[d]], head_font)
-            # 색을 안 주면 시스템 글자색을 씁니다. 다크 모드에서는 흰 글자라
-            # 예전처럼 배경이 흰색 고정이면 요일이 사라졌습니다.
-            t.setDefaultTextColor(th.accent if M.DAY_INDEX[d] == today else th.text)
+            t.setDefaultTextColor(th.on_accent if is_today else th.text)
             t.setPos(x + DAY_W / 2 - t.boundingRect().width() / 2, 4)
             self.addLine(x, HEADER_H, x, bottom, grid_pen)
         self.addLine(width, HEADER_H, width, bottom, grid_pen)
@@ -615,6 +619,7 @@ class CourseEditor:
         # 접혔을 때만 줄 높이가 늘도록(폼 안의 줄바꿈 글자는 스스로 안 늘어남).
         # 실제 폭을 아직 모르면(창이 뜨기 전) 높이를 묶지 않습니다 — 폭이
         # 정해지면 WrapHeight 필터가 다시 부릅니다.
+        self.suggestion.setMinimumHeight(0)       # 예전 최소 높이가 남으면 넓어져도 줄지 않음
         w = self.suggestion.width()
         h = self.suggestion.heightForWidth(w) if self.suggestion.isVisible() and w > 0 else 0
         self.suggestion.setMinimumHeight(max(0, h))
@@ -715,6 +720,18 @@ class CourseEditor:
 # ---------------------------------------------------------------------------
 # 공휴일 창들
 # ---------------------------------------------------------------------------
+def _style_calendar(cal: QCalendarWidget) -> None:
+    """Qt 가 순색 빨강으로 그리는 주말을 옅은 글자로(붉은색은 오류에만). 나머지 모양은 qt_base.qss."""
+    head, off = QTextCharFormat(), QTextCharFormat()
+    head.setBackground(qt_theme.color("raised"))
+    head.setForeground(qt_theme.color("text-2"))
+    off.setForeground(qt_theme.color("text-2"))
+    cal.setHeaderTextFormat(head)
+    for d in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):
+        cal.setWeekdayTextFormat(d, off)
+    cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+
+
 def ask_holiday(parent: QWidget, existing: M.Holiday | None = None) -> M.Holiday | None:
     """공휴일 추가(existing=None) 또는 수정 창."""
     dlg = QDialog(parent)
@@ -725,13 +742,14 @@ def ask_holiday(parent: QWidget, existing: M.Holiday | None = None) -> M.Holiday
              if existing else QDate.currentDate())
     when = QDateEdit(start)
     when.setCalendarPopup(True)
+    _style_calendar(when.calendarWidget())
     when.setDisplayFormat("yyyy-MM-dd (ddd)")
     name = QLineEdit(existing.name if existing else "")
     name.setPlaceholderText("예: 개교기념일")
     form.addRow("날짜", when)
     form.addRow("이름", name)
     bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
+    qt_theme.mark(bb.button(QDialogButtonBox.StandardButton.Ok), "role", "primary")
     bb.accepted.connect(dlg.accept)
     bb.rejected.connect(dlg.reject)
     form.addRow(bb)
@@ -779,7 +797,7 @@ def ask_holiday_paste(parent: QWidget) -> list[M.Holiday]:
 
     text.textChanged.connect(refresh)
     year.valueChanged.connect(refresh)
-    bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
+    qt_theme.mark(bb.button(QDialogButtonBox.StandardButton.Ok), "role", "primary")
     bb.accepted.connect(dlg.accept)
     bb.rejected.connect(dlg.reject)
     refresh()
@@ -989,14 +1007,16 @@ class LinkDialog(QDialog):
             combo.currentIndexChanged.connect(
                 lambda i, item=check: item.setCheckState(
                     Qt.CheckState.Checked if i > 0 else Qt.CheckState.Unchecked))
-            self.table.setCellWidget(r, 2, combo)
+            self.table.setCellWidget(r, 2, qt_theme.no_wheel(combo))
+            combo.ensurePolished()
+            self.table.setRowHeight(r, combo.sizeHint().height() + 2)
             self.rows.append((idx, combo))
         if not self.rows:
             lay.addWidget(QLabel("모든 수업에 이미 과목코드가 있습니다."))
         lay.addWidget(self.table, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                               | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
+        qt_theme.mark(bb.button(QDialogButtonBox.StandardButton.Ok), "role", "primary")
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -1380,9 +1400,7 @@ class TimetableWindow(QMainWindow):
             for col, v in enumerate(vals):
                 item = QTableWidgetItem(v)
                 if col == 0:
-                    sw = QColor(c.color)
-                    item.setBackground(QBrush(sw))
-                    item.setForeground(QBrush(_text_color(sw)))
+                    item.setData(Qt.ItemDataRole.DecorationRole, QColor(c.color))   # 이름 앞 색 네모
                 self.table.setItem(r, col, item)
         hs = sorted(self.tt.holidays, key=lambda h: h.day)
         self.htable.setRowCount(len(hs))
@@ -1950,6 +1968,7 @@ class TimetableWindow(QMainWindow):
 
 def _install_korean(app: QApplication) -> None:
     """확인/취소 같은 Qt 기본 버튼을 한국어로. 번역 파일이 없으면 그냥 영어."""
+    QLocale.setDefault(QLocale(QLocale.Language.Korean, QLocale.Country.SouthKorea))   # 달력의 달·요일 이름
     tr = QTranslator(app)
     if tr.load(QLocale(QLocale.Language.Korean), "qtbase", "_",
                QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):

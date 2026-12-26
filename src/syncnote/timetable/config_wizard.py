@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,11 @@ def _fmt(value: Any) -> str:
     return S.render(value)
 
 
+def _plain(text: str) -> str:
+    """주석의 **강조** 표시를 뗌(별표가 그대로 보이던 것). `**/node_modules` 같은 경로는 그대로."""
+    return re.sub(r"\*\*(?=[^\s*/])([^*\n]+?)\*\*", r"\1", text)
+
+
 class FieldRow(QFrame):
     """설정 한 줄: 제목 · 키 · 입력 · 설명 · 기본값으로."""
 
@@ -73,7 +79,7 @@ class FieldRow(QFrame):
         lay.setSpacing(3)
 
         head = QHBoxLayout()
-        title = QLabel(f"<b>{_esc(f.title)}</b>")
+        title = QLabel(f"<b>{_esc(_plain(f.title))}</b>")
         title.setWordWrap(True)
         head.addWidget(title, 1)
         key = QLabel(f.dotted)
@@ -100,7 +106,7 @@ class FieldRow(QFrame):
             lay.addWidget(self.toggle_label)
         rest = S.help_without_toggle(f)
         if rest:
-            help_ = QLabel(rest)
+            help_ = QLabel(_plain(rest))
             help_.setWordWrap(True)
             help_.setProperty("tone", "dim")
             lay.addWidget(help_)
@@ -134,11 +140,13 @@ class FieldRow(QFrame):
         elif k == "int":
             w = QSpinBox()
             w.setRange(-1_000_000_000, 1_000_000_000)
+            qt_theme.no_wheel(w)
             w.valueChanged.connect(self._changed)
         elif k == "float":
             w = QDoubleSpinBox()
             w.setRange(-1e9, 1e9)
             w.setDecimals(3)
+            qt_theme.no_wheel(w)
             w.valueChanged.connect(self._changed)
         elif k == "list":
             w = QPlainTextEdit()
@@ -710,10 +718,11 @@ class SettingsDialog(QDialog):
             lay.addWidget(lab)
         for title, fields in blocks:
             head = QLabel(f"<h3 style='margin:8px 0 2px 0'>{_esc(title)}</h3>")
+            head.setWordWrap(True)                          # 긴 제목이 창 밖으로 나가지 않게
             lay.addWidget(head)
             sec = next((s for s in self.sections if f"[{s.path}]" in title), None)
             if sec is not None and sec.doc:
-                d = QLabel(sec.doc)
+                d = QLabel(_plain(sec.doc))
                 d.setWordWrap(True)
                 d.setProperty("tone", "dim")
                 lay.addWidget(d)

@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QObject, QSettings, Qt, Signal
+from PySide6.QtCore import QDir, QEvent, QObject, QSettings, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -172,6 +172,21 @@ def apply(app: QApplication) -> None:
     finally:
         _theme.busy = False
     changed.emit()
+
+
+class _NoWheel(QObject):
+    def eventFilter(self, obj, e) -> bool:
+        if e.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            e.ignore()                      # 받지 않으면 Qt 가 바깥 스크롤로 넘김
+            return True
+        return False
+
+
+def no_wheel(widget: QWidget) -> QWidget:
+    """창을 굴리다가 지나가는 숫자·목록 칸의 값이 바뀌지 않게. 눌러서 고른 칸에서는 그대로 됨."""
+    widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    widget.installEventFilter(_NoWheel(widget))
+    return widget
 
 
 def mark(widget: QWidget, name: str, value: str) -> QWidget:

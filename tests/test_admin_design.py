@@ -89,7 +89,19 @@ def test_windows_code_does_not_hardcode_colors():
     for name in ("timetable/gui.py", "timetable/config_wizard.py", "timetable/setup_flow.py", "timetable/eclass_fetch.py",
                  "alfred/admin_gui.py", "settings_knowledge.py", "qt_theme.py"):
         found = set(re.findall(r"""#[0-9a-fA-F]{3,6}\b(?=["';])""", (src / name).read_text(encoding="utf-8")))
-        assert found <= ({"#1B1B1B", "#FFFFFF"} if name == "timetable/gui.py" else set()), (name, found)   # 수업 블록 위 글자(블록 색에 맞춤)
+        assert not found, (name, found)
+        assert "GlobalColor" not in (src / name).read_text(encoding="utf-8"), name
+
+
+def test_icons_use_the_same_colors():
+    icons = STATIC.parents[1] / "alfred" / "icons"
+    for p in icons.glob("*.svg"):
+        want = _LIGHT if p.stem.endswith("-light") else _DARK
+        assert set(re.findall(r"#[0-9a-f]{6}", p.read_text(encoding="utf-8"))) <= set(want.values()), p.name
+        if not p.stem.endswith("-light"):
+            assert (icons / f"{p.stem}-light.svg").exists(), p.name
+    used = set(re.findall(r"url\(alfred:(\w+)\.svg\)", (STATIC.parents[1] / "qt_base.qss").read_text(encoding="utf-8")))
+    assert all((icons / f"{n}.svg").exists() for n in used)
 
 
 def test_every_page_picks_the_theme_before_it_is_drawn():

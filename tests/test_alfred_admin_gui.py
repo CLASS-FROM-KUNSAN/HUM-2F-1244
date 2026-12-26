@@ -251,7 +251,7 @@ def test_window_is_kept_in_the_work_area_like_the_timetable_editor(window):
 
 def test_content_fits_small_laptop_screens(window):
     w, _ = window
-    lay = w.centralWidget().layout().minimumSize()
+    lay = w.ui.layout().minimumSize()
     # 1024×768·1366×768 노트북: 작업 표시줄·제목줄을 빼도 들어가야 함(예전엔 세션 경로 때문에 폭 1043)
     assert lay.width() <= 1000 and lay.height() <= 690, lay.toTuple()
     assert w.minimumSize().height() <= 690
@@ -259,7 +259,7 @@ def test_content_fits_small_laptop_screens(window):
 
 def test_long_session_path_is_elided_not_forcing_width(window):
     w, sess = window
-    lbl = w.centralWidget().findChild(object, "sess_lbl")
+    lbl = w.ui.findChild(object, "sess_lbl")
     lbl.resize(120, lbl.height())
     lbl._elider.apply()
     assert "…" in lbl.text() and str(sess) in lbl.toolTip()

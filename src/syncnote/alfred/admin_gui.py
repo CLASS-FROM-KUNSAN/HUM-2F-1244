@@ -9,7 +9,7 @@ PySide6 는 run() 안에서만 import 합니다 — 아래 순수 헬퍼(명령 
 
 화면 배치·문구·색은 admin_window.ui(Qt Designer 로 편집: pyside6-designer src/syncnote/alfred/admin_window.ui),
 이 파일은 동작(버튼 연결·하위프로세스·로그·확인창)만 맡습니다 — timetable/course_dialog.ui 와 같은 방식.
-UX: 1→4 단계를 세로 순서로, 다음에 할 단계만 파랗게. 단계 상태(대기·다음·실행 중·완료·실패)를 카드 테두리와
+UX: 1→4 단계를 세로 순서로, 다음에 할 단계의 버튼만 채움색으로. 단계 상태(대기·다음·실행 중·완료·실패)를 카드 테두리와
 번호 배지로, 작업이 끝날 때마다 세션 파일을 다시 읽어 화면 전체를 맞춤(예전엔 창을 열 때 한 번만 읽어 '세션 없음'과
 로그의 '세션 파일 있음'이 같이 보였음). 세션이 없으면 세션을 읽는 버튼을 잠그고, 시크릿 업로드는 2단계 점검을
 통과해야 열림(신원 게이트). dry-run 을 끄면 버튼 글자·색이 '실제'로 바뀜.
@@ -188,6 +188,7 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
         QMessageBox,
         QPlainTextEdit,
         QPushButton,
+        QScrollArea,
         QSpinBox,
         QWidget,
     )
@@ -260,8 +261,13 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             self.dark_qss = ui.styleSheet()   # .ui 에는 다크 값. 라이트면 바꿔 넣음
             self._paint()
             qt_theme.changed.connect(self._paint)
-            self.setCentralWidget(ui)
-            self.setMinimumSize(ui.minimumSize())
+            # 화면이 낮거나 배율이 크면(노트북 125~150%) 칸을 찌그러뜨리지 않고 세로로 넘겨 보게
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.Shape.NoFrame)
+            area.setWidget(ui)
+            self.setCentralWidget(area)
+            self.setMinimumSize(520, 360)
             # 크기·위치는 고정하지 않음: 작업 가능 영역(화면 − 작업 표시줄)에 맞춰 줄이고 그 안에 둠(ScreenKeeper)
             f = ui.findChild
             self.pill: QLabel = f(QLabel, "pill")
@@ -291,6 +297,8 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
                 b.clicked.connect(slot)
                 self.actions_[name] = b
             theme: QComboBox = f(QComboBox, "theme_box")
+            for x in (self.wait_spin, self.min_spin, theme):
+                qt_theme.no_wheel(x)
             theme.setCurrentIndex(list(qt_theme.MODES).index(qt_theme.mode()))
             theme.activated.connect(lambda i: qt_theme.set_mode(list(qt_theme.MODES)[i]))
             self.stop_btn.clicked.connect(self.on_stop)
