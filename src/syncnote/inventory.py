@@ -96,7 +96,13 @@ class WinVersion:
 
     @property
     def supported(self) -> bool:
+        """Windows 10 이상(1607·14393 포함 — 반드시 지원). 그 아래도 막지는 않음."""
         return self.major >= 10
+
+    @property
+    def old_win10(self) -> bool:
+        """1809(17763) 전 Windows 10 — tar.exe(1803~)·winget(LTSB 없음) 없이 호환 경로를 탐."""
+        return self.major == 10 and 0 < self.build < 17763
 
     def line(self) -> str:
         edition = self.product.replace("Windows 10", "").replace("Windows 11", "").strip()

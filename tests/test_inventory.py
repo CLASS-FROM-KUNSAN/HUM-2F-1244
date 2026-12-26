@@ -151,19 +151,30 @@ def test_issue_without_inventory_yet_is_attached_later(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 1번: 오래된 Windows 는 setup·doctor 맨 앞에서 멈춤
+# 오래된 Windows 도 막지 않음(사용자 결정 2026-12-26 v2) — 안내만, 14393 반드시 설치
 # ---------------------------------------------------------------------------
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 @pytest.mark.parametrize("name", ["setup", "doctor"])
-def test_setup_and_doctor_check_windows_first(name):
+def test_setup_and_doctor_show_the_notice_first_but_never_stop(name):
     lines = (SCRIPTS / f"{name}.bat").read_bytes().decode("ascii").splitlines()
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().upper().startswith("REM")]
-    assert code[0].lower() == "@echo off" and code[1] == 'call "%~dp0_os_check.bat"'
+    assert code[0].lower() == "@echo off"
+    assert code[1] == 'if /i not "%~1"=="--json" call "%~dp0_os_check.bat"'
+    assert "errorlevel" not in code[2].lower(), "안내 뒤에 멈추는 분기가 없어야 함"
 
 
-def test_os_check_uses_a_value_only_windows_10_has():
+def test_os_check_never_exits_nonzero():
     t = (SCRIPTS / "_os_check.bat").read_bytes().decode("ascii")
-    assert "CurrentMajorVersionNumber" in t and "os_unsupported" in t and "SN_OS_CHECK_SKIP" in t
-    assert (SCRIPTS / "msg" / "os_unsupported.txt").exists()
+    exits = [ln.strip().lower() for ln in t.splitlines() if ln.strip().lower().startswith(("exit", "if")) and "exit /b" in ln.lower()]
+    assert exits and all(e.endswith("exit /b 0") for e in exits)
+    assert "CurrentMajorVersionNumber" in t and "GEQ 17763" in t
+    assert "| find" not in t, "PATH 에 유닉스 find 가 먼저 있으면 깨짐"
+    for m in ("os_unsupported", "os_old_win10"):
+        assert (SCRIPTS / "msg" / f"{m}.txt").exists()
+
+
+def test_old_win10_flag():
+    assert inv.WinVersion(major=10, build=14393).old_win10 and inv.WinVersion(major=10, build=14393).supported
+    assert not inv.WinVersion(major=10, build=19045).old_win10
