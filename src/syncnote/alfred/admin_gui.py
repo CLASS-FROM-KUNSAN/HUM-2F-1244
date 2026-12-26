@@ -131,6 +131,7 @@ def _load_config(config_path: str | None):
 UI_FILE = Path(__file__).with_name("admin_window.ui")
 ICON_DIR = Path(__file__).with_name("icons")
 STEPS = (1, 2, 3, 4)
+PREFERRED_SIZE_WH = (920, 820)      # 원하는 크기 — 실제로는 작업 영역에 맞춰 줄어듦
 
 # admin_window.ui 에서 찾는 위젯. 이름을 바꾸면 창이 동작하지 않습니다(테스트가 확인).
 ACTION_BUTTONS = ("login_btn", "verify_btn", "secret_btn", "cloud_btn",
@@ -173,7 +174,7 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
     """(QApplication, 창). 배치·문구·색은 admin_window.ui, 여기서는 동작과 상태만."""
     import time
 
-    from PySide6.QtCore import QDir, QFile, QIODevice, QProcess
+    from PySide6.QtCore import QDir, QEvent, QFile, QIODevice, QObject, QProcess, QSize, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtUiTools import QUiLoader
     from PySide6.QtWidgets import (
@@ -190,9 +191,33 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
         QWidget,
     )
 
+    from ..qt_screen import ScreenKeeper
+
+    PREFERRED_SIZE = QSize(*PREFERRED_SIZE_WH)
     ac, session_path, repo, cfg_display, data_dir = _load_config(config_path)
     env = child_env()
     app = QApplication.instance() or QApplication(sys.argv)
+
+    class Elider(QObject):
+        """긴 글자(경로 등)를 라벨 폭에 맞춰 …로 줄임 — 창 최소 폭을 그 길이로 강요하지 않게. 전체는 툴팁."""
+
+        def __init__(self, label: QLabel, text: str, mode=Qt.TextElideMode.ElideMiddle) -> None:
+            super().__init__(label)
+            self.label, self.text, self.mode = label, text, mode
+            label._elider = self                     # 라벨이 붙잡게(파이썬 쪽이 먼저 정리되지 않게)
+            tip = label.toolTip()
+            label.setToolTip(f"{text}\n{tip}" if tip else text)
+            label.installEventFilter(self)
+            self.apply()
+
+        def apply(self) -> None:
+            w = max(40, self.label.width())
+            self.label.setText(self.label.fontMetrics().elidedText(self.text, self.mode, w))
+
+        def eventFilter(self, obj, event) -> bool:
+            if event.type() in (QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.FontChange):
+                self.apply()
+            return False
 
     def load_ui() -> QWidget:
         QDir.setSearchPaths("alfred", [str(ICON_DIR)])   # QSS 의 url(alfred:check.svg)
@@ -232,7 +257,7 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             ui = load_ui()
             self.setCentralWidget(ui)
             self.setMinimumSize(ui.minimumSize())
-            self.resize(920, 820)
+            # 크기·위치는 고정하지 않음: 작업 가능 영역(화면 − 작업 표시줄)에 맞춰 줄이고 그 안에 둠(ScreenKeeper)
             f = ui.findChild
             self.pill: QLabel = f(QLabel, "pill")
             self.session_bar: QFrame = f(QFrame, "sessionBar")
@@ -265,10 +290,11 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             f(QPushButton, "copy_btn").clicked.connect(self._copy_log)
             self.dry_cb.toggled.connect(self._sync_dry)
 
-            f(QLabel, "info_lbl").setText(f"레포 {repo or '(미설정)'}  ·  설정 {cfg_display}")
+            Elider(f(QLabel, "info_lbl"), f"레포 {repo or '(미설정)'}  ·  설정 {cfg_display}",
+                   Qt.TextElideMode.ElideRight)
             path_lbl: QLabel = f(QLabel, "sess_lbl")
-            path_lbl.setText(str(session_path))
             path_lbl.setToolTip(f"데이터 폴더  {data_dir}")
+            Elider(path_lbl, str(session_path))      # 가운데를 줄여 파일 이름이 보이게
             self.acc_edit.setText(ac.expect_account)
             self.dev_edit.setText(ac.expect_device)
 
@@ -464,7 +490,11 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             else:
                 self.append(f"[관리] 폴더: {folder}")
 
-    return app, Window()
+    win = Window()
+    # 시간표 편집기와 같은 창 맞춤: 처음엔 원하는 크기를 작업 영역의 92% 까지 줄여 가운데, 옮기거나 모니터·
+    # 해상도·작업 표시줄이 바뀌면 다시 영역 안으로(끄는 중엔 건드리지 않음, 최대화는 OS 에 맡김).
+    ScreenKeeper.attach(win, PREFERRED_SIZE)
+    return app, win
 
 
 def run(config_path: str | None = None, *, _exec: bool = True) -> int:

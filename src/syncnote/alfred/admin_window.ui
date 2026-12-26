@@ -19,8 +19,8 @@
   </property>
   <property name="minimumSize">
    <size>
-    <width>820</width>
-    <height>700</height>
+    <width>760</width>
+    <height>560</height>
    </size>
   </property>
   <property name="windowTitle">
@@ -234,6 +234,9 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transp
         </property>
         <item>
          <widget class="QLabel" name="sess_state">
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
           <property name="text">
            <string>● 세션 없음 — 1단계부터 시작하세요</string>
           </property>
@@ -254,6 +257,12 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transp
         </item>
         <item>
          <widget class="QLabel" name="info_lbl">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
           <property name="text">
            <string>레포 · 설정</string>
           </property>
@@ -266,6 +275,12 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transp
       </item>
       <item>
        <widget class="QLabel" name="sess_lbl">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
         <property name="text">
          <string>세션 파일 경로</string>
         </property>
