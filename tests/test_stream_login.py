@@ -483,10 +483,15 @@ def wait(cond, sec=8.0):
 def test_the_page_script_and_style_match_the_policy():
     import base64
     import hashlib
+    import re
+    from types import SimpleNamespace
     page = pages.watch("<t>", "/live", screen=True).decode()
-    for tag in ("script", "style"):
-        text = page.split(f"<{tag}>")[1].split(f"</{tag}>")[0]
-        assert base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() in pages.CSP
+    ask = pages.gate("<t>", SimpleNamespace(step="student", error="", device="a", ip="b", student="", alarm="", totp=True)).decode()
+    for text in (page, ask, pages.token_player("<t>", "/live?t=a").decode()):
+        parts = re.findall(r"<(script|style)>(.*?)</\1>", text, re.S)
+        assert len(parts) >= 2 and " style=" not in text and "\r" not in text
+        for _, body in parts:
+            assert base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() in pages.CSP
     assert "<t>" not in page and 'src="/screen"' in page and "http://" not in page and "https://" not in page
 
 

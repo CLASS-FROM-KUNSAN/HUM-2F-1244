@@ -106,12 +106,25 @@ def test_dialog_buttons_and_errors_stay_in_view():
         assert f'<div class="dialog-acts"><p class="err" id="{i}-err"' in HTML["timetable.html"]
 
 
-def test_the_error_page_and_the_relay_use_the_same_colors():
+def test_the_error_page_uses_the_same_colors():
     from syncnote.admin_server import web
-    from syncnote.stream import pages
-    dark, _, light = pages.CSS.partition("@media(prefers-color-scheme:light)")
-    for part, theme in ((dark.split("}")[0], "dark"), (light.split("}")[0], "light")):
-        got = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{6})", part))
-        assert got and not {k: v for k, v in got.items() if THEMES[theme][k] != v}
     a, b = web.ERROR_CSS.split("@media(prefers-color-scheme:light)")
     assert set(re.findall(r"#[0-9a-f]{6}", b)) <= set(_LIGHT.values()) and set(re.findall(r"#[0-9a-f]{6}", a)) <= set(_DARK.values())
+
+
+def test_the_relay_uses_these_very_files():
+    """중계 페이지는 색과 부품을 따로 갖지 않음."""
+    from types import SimpleNamespace
+
+    from syncnote.stream import pages
+    files = [(STATIC / n).read_text(encoding="utf-8") for n in ("tokens.css", "ui.css", "theme.js")]
+    assert pages.CSS.startswith(files[0] + files[1]) and files[2] == pages.THEME
+    extra = pages.CSS[len(files[0] + files[1]):]
+    assert "#" not in extra and set(re.findall(r"var\(--([\w-]+)\)", extra)) <= set(TOKENS)
+    defined = set(re.findall(r"\.([a-z][\w-]*)", UI + extra))
+    v = SimpleNamespace(error="x", device="d", ip="i", student="s", alarm="a", totp=True)
+    made = [pages.watch("t", "/live", screen=k, alarm="a", error="x") for k in (True, False)] + [pages.token_player("t", "/live")]
+    for step in ("device", "student", "pc", "totp"):
+        made.append(pages.gate("t", SimpleNamespace(**{**vars(v), "step": step})))
+    for body in (m.decode().split("<body>")[1] for m in made):
+        assert {c for m in re.findall(r'class="([^"]+)"', body) for c in m.split()} <= defined

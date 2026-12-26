@@ -24,14 +24,13 @@ mp3 / aac(ADTS) 는 프레임마다 동기 신호가 있어서, 청취자가 중
 from __future__ import annotations
 
 import hmac
-import html
 import json
 import queue
 import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from ..logging_setup import get as get_logger
 from . import pages
@@ -126,21 +125,6 @@ def check_token(expected: str, given: str) -> bool:
     if not expected:
         return True
     return hmac.compare_digest(expected.encode(), (given or "").encode())
-
-
-def player_html(title: str, stream_path: str, token: str) -> str:
-    src = stream_path + (f"?t={html.escape(token, quote=True)}" if token else "")
-    t = html.escape(title)
-    return f"""<!doctype html>
-<html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{t}</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem}}
-audio{{width:100%}}</style></head>
-<body><h1>{t}</h1>
-<audio controls autoplay preload="none" src="{src}"></audio>
-<p>소리가 안 나면 재생 버튼을 누르세요. 끊기면 새로고침하세요.</p>
-</body></html>"""
 
 
 def make_server(hub: Hub, *, host: str, port: int, path: str, codec: str, token: str,
@@ -335,12 +319,7 @@ def make_server(hub: Hub, *, host: str, port: int, path: str, codec: str, token:
             elif url.path == "/status":
                 self._status()
             elif url.path == "/" and player_page:
-                body = player_html(title, stream_path, given).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._html(pages.token_player(title, stream_path + (f"?t={quote(given)}" if given else "")))
             else:
                 self._deny(404, "없는 경로입니다.")
 
