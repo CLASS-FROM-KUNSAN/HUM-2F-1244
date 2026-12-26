@@ -1,4 +1,10 @@
 @echo off
+REM Stop on Windows older than 10 before anything else (no Python needed).
+call "%~dp0_os_check.bat"
+if errorlevel 1 (
+    if /i not "%~1"=="--json" pause
+    exit /b 1
+)
 REM =====================================================================
 REM  One-time setup. Double-click it. (Korean guide: docs/SCRIPTS.md)
 REM  ASCII only; messages come from msg\setup_*.txt via _say.bat.

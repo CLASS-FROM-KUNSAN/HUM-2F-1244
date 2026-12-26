@@ -1,4 +1,10 @@
 @echo off
+REM Stop on Windows older than 10 before anything else (no Python needed).
+call "%~dp0_os_check.bat"
+if errorlevel 1 (
+    if /i not "%~1"=="--json" pause
+    exit /b 1
+)
 REM Environment check. Arguments are passed through (editor uses --json).
 REM Show the PowerShell execution policy check (done in _common.bat).
 set "SN_POLICY_SHOW=1"

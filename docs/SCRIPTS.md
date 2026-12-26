@@ -90,10 +90,10 @@ cp949 창과 UTF-8 창 **모두에서** 이전 줄의 한글 조각이 명령으
 
 | 파일 | 하는 일 |
 |---|---|
-| `setup.bat` | 최초 1회 설치(더블클릭). 가상환경 → 패키지 → Playwright 브라우저(학교망 인증서 검사면 Windows 인증서로 다시) → ffmpeg·SoX → Tailscale → config.toml → 마이크 권한. 실행되지 않는 `.venv` 는 지우지 않고 `.venv.broken-<번호>` 로 옮김. |
+| `setup.bat` | 최초 1회 설치(더블클릭). 가상환경 → 패키지 → Playwright 브라우저(학교망 인증서 검사면 Windows 인증서로 다시) → ffmpeg·SoX → Tailscale → config.toml → 마이크 권한. 실행되지 않는 `.venv` 는 지우지 않고 `.venv.broken-<번호>` 로 옮김. **맨 처음 Windows 10 미만이면 안내하고 멈춤**(`_os_check.bat`, Python 없이 레지스트리로 판정). |
 | `timetable_edit.bat` | 시간표 편집기(GUI). PySide6 가 없으면 그 자리에서 설치를 물음. |
 | `set_password.bat` | 비밀번호·토큰을 Windows 자격 증명 관리자에 저장(화면·파일에 안 남음). `set_password.bat 1` 처럼 번호를 주면 메뉴 없이 그 항목. |
-| `doctor.bat` | 환경 점검. |
+| `doctor.bat` | 환경 점검. **맨 처음 Windows 10 미만이면 안내하고 멈춤**(`_os_check.bat`, Python 없이 레지스트리로 판정). doctor 는 Windows 판·빌드를 보고하고, 이슈에 붙일 인벤토리가 없거나 하루 지났으면 뒤에서 모음. |
 | `devices.bat` | 오디오 장치 목록(이름을 config.toml 에 적음). |
 | `record_now.bat` | 지금 바로 녹화. 창을 닫거나 Ctrl+C 면 안전하게 마무리. |
 | `stream_now.bat` | 실시간 오디오 송출(Tailscale). Ctrl+C 면 멈추고 serve 를 끄고 이슈를 닫음. Tailscale 이 없으면 먼저 복구 설치(`_ts_step.bat`). |
@@ -137,3 +137,14 @@ cp949 창과 UTF-8 창 **모두에서** 이전 줄의 한글 조각이 명령으
 - `activity_host.bat` — 브라우저 확장이 띄우는 네이티브 메시징 호스트. 표준출력은 통신용이라
   아무것도 출력하지 않습니다(`_common.bat` 을 부르지 않음).
 - `record_audio.sh`, `stream_now.sh` — macOS·Linux 용.
+
+## 이슈 첨부 — 실기기 인벤토리 (필수)
+자동 이슈(`incidents.py`)는 새 이슈마다 이 PC 의 **시스템 정보 · 드라이버 · 전체 장치 · 전체 프로그램(스토어 앱 포함) ·
+전체 저장공간 · 폴더 크기**(사용자 홈 · 녹화 데이터 · 프로그램 폴더 · C:\ 에서 아래 명령 그대로)를 댓글로 나눠 붙입니다
+(사용자 결정 2026-12-26, 공개 저장소에 그대로 — 비밀값(토큰·비밀번호 꼴)만 가림).
+```
+Get-ChildItem | ForEach-Object { $size = if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $_.Length }; [PSCustomObject]@{ Name = $_.Name; Type = if ($_.PSIsContainer) { "Folder" } else { "File" }; "Size(MB)" = [math]::Round($size / 1MB, 2) } } | Sort-Object "Size(MB)" -Descending
+```
+모으기는 `python -m syncnote.inventory --collect`(분리된 프로세스, 녹화·중계 중이면 안 함) — 수집본이 없으면 그 이슈는
+'첨부 대기'로 두었다가 다 모이면 다음 전송 때 붙입니다. `--print` 마지막 수집본, `--os` Windows 판·지원 여부.
+
