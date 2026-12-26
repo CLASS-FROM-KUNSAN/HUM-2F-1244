@@ -279,7 +279,8 @@ def test_setup_installs_git_and_gh_and_doctor_checks_them():
 
     root = Path(__file__).resolve().parents[1]
     setup = (root / "scripts" / "setup.bat").read_text(encoding="ascii")
-    assert "call :winget_install Git.Git" in setup and "call :winget_install GitHub.cli" in setup
+    # winget 없는 PC(LTSB 1607 등)도: 공식 zip 먼저, winget 은 fetcher 안의 둘째 수단
+    assert '"%PY%" -m syncnote.git_fetch' in setup and '"%PY%" -m syncnote.gh_fetch' in setup
     cli_src = (root / "src" / "syncnote" / "cli.py").read_text(encoding="utf-8")
     assert '("git", "자동 업데이트' in cli_src and '("gh", "오류 이슈 보고' in cli_src
 

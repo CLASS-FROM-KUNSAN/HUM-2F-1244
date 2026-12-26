@@ -41,6 +41,25 @@ from .state import Store
 log = get_logger("cli")
 
 
+def _quiet_windows_error_boxes() -> None:
+    """Windows 시스템 오류 대화상자(DLL·진입점 없음, 디스크 없음, 크래시)를 띄우지 않게.
+
+    오래된 Windows 10 빌드(1607 LTSB·14393)에서는 새 Windows 기능을 찾는 라이브러리가 '진입점을
+    찾을 수 없습니다' 모달 창을 띄우고, 아무도 누르지 않으면 녹화·업로드가 그 자리에서 멈춥니다.
+    이 설정이면 창 대신 Python 오류(ImportError·OSError)로 돌아와 기존 복구·폴백이 이어받습니다.
+    자식 프로세스(ffmpeg 등)도 물려받습니다. 다른 OS 에서는 아무것도 안 함.
+    """
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("오류 대화상자 끄기 생략: %s", exc)
+
+
 # ---------------------------------------------------------------------------
 def _load(args) -> tuple[config_module.Config, Layout]:
     """설정을 읽습니다.
@@ -55,11 +74,13 @@ def _load(args) -> tuple[config_module.Config, Layout]:
     # 호출이 updater 가 받아 둔 번들 git(data_dir/tools/git)을 찾게 PATH 에 올립니다. 다운로드는
     # 하지 않습니다(없으면 그대로). 시스템 git 이 있으면 아무것도 안 함.
     try:
-        from . import git_fetch
+        from . import gh_fetch, git_fetch
 
         git_fetch.on_path(data_dir=cfg.data_dir)
+        gh_fetch.on_path(data_dir=cfg.data_dir)     # winget 없는 PC(LTSB)에서 받아 둔 gh 도
     except Exception as exc:                # noqa: BLE001 — PATH 보강 실패로 명령을 세우지 않음
-        log.debug("git PATH 보강 실패: %s", exc)
+        log.debug("git/gh PATH 보강 실패: %s", exc)
+    _quiet_windows_error_boxes()
     setup_logging(
         layout.logs,
         level=args.log_level or str(cfg.get("general.log_level", "INFO")),
@@ -168,11 +189,13 @@ def _doctor(args, rep: dict) -> int:
     if wv is not None:
         print(f"  Windows         : {wv.line()}")
         info("Windows", wv.line())
+        # 막지 않습니다(사용자 결정 2026-12-26): 오래된 PC 도 설치·실행. 알림만.
         if not wv.supported:
-            print("    ! Windows 10 이상이 필요합니다(Python 3.10·Playwright·Tailscale·faster-whisper·PySide6).")
+            print("    ! Windows 10 보다 오래됨 — 시험하지 않은 환경입니다(일부 기능이 안 될 수 있음).")
             section("Windows").append({"mark": "!", "name": "Windows",
-                                       "detail": "Windows 10 이상이 필요합니다 — 이 PC 는 지원하지 않습니다"})
-            ok = False
+                                       "detail": "Windows 10 보다 오래됨 — 시험하지 않은 환경(막지는 않음)"})
+        elif wv.old_win10:
+            print("    i 오래된 Windows 10 빌드 — 호환 경로로 동작합니다(tar·winget 없이 직접 받기).")
         if not getattr(args, "json", False):
             try:                                   # 이슈에 붙일 인벤토리가 없거나 하루 지났으면 뒤에서 모음
                 latest = inventory.load_latest()

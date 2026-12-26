@@ -1,10 +1,7 @@
 @echo off
-REM Stop on Windows older than 10 before anything else (no Python needed).
-call "%~dp0_os_check.bat"
-if errorlevel 1 (
-    if /i not "%~1"=="--json" pause
-    exit /b 1
-)
+REM Windows version notice first (no Python needed). Never stops: older
+REM builds such as Windows 10 1607 (14393) install through compatible paths.
+if /i not "%~1"=="--json" call "%~dp0_os_check.bat"
 REM =====================================================================
 REM  One-time setup. Double-click it. (Korean guide: docs/SCRIPTS.md)
 REM  ASCII only; messages come from msg\setup_*.txt via _say.bat.
@@ -115,13 +112,14 @@ REM failure never stops setup (reports only). The recorder does NOT auto-pick
 REM this virtual device as its mic (devices.is_virtual_cable).
 "%PY%" -m syncnote.vbcable_fetch
 REM git and GitHub CLI (gh): required. git = auto-update (git pull origin main);
-REM gh = GitHub issues for failures when no token is stored. Installed with
-REM winget if missing (kept if present).
+REM gh = GitHub issues for failures when no token is stored. Kept if present;
+REM otherwise the official zip (no admin, SHA-256 checked) and winget second -
+REM Windows 10 LTSB (e.g. 1607 build 14393) has no winget at all.
 call "%~dp0_say.bat" setup_gitgh
 where git >nul 2>&1
-if errorlevel 1 call :winget_install Git.Git
+if errorlevel 1 "%PY%" -m syncnote.git_fetch
 where gh >nul 2>&1
-if errorlevel 1 call :winget_install GitHub.cli
+if errorlevel 1 "%PY%" -m syncnote.gh_fetch
 
 echo.
 call "%~dp0_say.bat" setup_5
@@ -168,19 +166,4 @@ call "%~dp0_vault_step.bat"
 echo.
 call "%~dp0_say.bat" setup_next
 pause
-exit /b 0
-
-:winget_install
-where winget >nul 2>&1
-if errorlevel 1 (
-    call "%~dp0_say.bat" setup_gitgh_no_winget
-    echo %~1
-    exit /b 1
-)
-winget install --id %~1 -e --silent --accept-package-agreements --accept-source-agreements
-if errorlevel 1 (
-    call "%~dp0_say.bat" setup_gitgh_failed
-    echo %~1
-    exit /b 1
-)
 exit /b 0
