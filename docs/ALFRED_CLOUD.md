@@ -37,6 +37,17 @@ GitHub Actions (수업시간 cron, ≤6h):
 PySide6 가 필요합니다(없으면 설치 안내). 시작 시 **필수 Alfred 설정(expect_account/expect_device)**
 이 비어 있으면 배너로 알리고 [설정 편집기 열기] 로 채우게 합니다.
 
+화면은 `src/syncnote/alfred/admin_window.ui` 입니다(배치·문구·색·스타일 전부, 체크·화살표 그림은
+`alfred/icons/*.svg`). `pyside6-designer` 로 열어 바꿀 수 있고, 위젯 이름만 그대로 두면 됩니다(`admin_gui.py` 는
+동작과 상태만). 흐름:
+- 1→4 단계를 세로 순서로 놓고 **다음에 할 단계만 파랗게**. 카드 테두리·번호 배지가 대기/다음/실행 중/완료(✓)/실패(!).
+- 작업이 끝날 때마다 **세션 파일을 다시 읽어** 위 막대와 버튼을 맞춤(초록 = 세션 있음, 빨강 = 없음,
+  주황 = 있지만 2단계 점검 실패).
+- 세션이 없으면 세션을 읽는 버튼(점검·라이브뷰·시크릿)을 잠그고, **시크릿 업로드는 2단계 점검을 통과해야 열림**
+  (신원 게이트 — 엉뚱한 계정·카메라 세션을 올리지 않게).
+- dry-run 을 끄면 "녹화하고 업로드" · "조각 업로드 (실제)" 로 글자·색이 바뀜(누르기 전에 결과를 알 수 있게).
+Qt 6 가 뜨지 않는 Windows 10 1703 전 빌드에서는 창 대신 같은 일을 하는 명령을 안내합니다.
+
 > Alfred 설정(`viewer_url`·`backend`·`expect_account`·`expect_device` 등)은 **설정 편집기**
 > (`scripts\timetable_edit.bat`)와 **config.example.toml** 에서 관리합니다. `enabled=true` 면
 > `expect_account`/`expect_device` 는 **필수**(doctor 경고 + 클라우드는 `verify-session --require`
