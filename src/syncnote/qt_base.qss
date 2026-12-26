@@ -1,0 +1,131 @@
+/* 모든 Windows 창(시간표 편집기 · 수업 창 · 설정 · 설치 점검 · 확인창)의 공용 모양.
+   값은 admin_server/static/tokens.css 의 '다크' 색으로 적습니다. 라이트와 고대비는 qt_theme.py 가 같은 이름의 색으로 바꿔 넣습니다.
+   버튼·입력의 높이는 min-height 가 아니라 padding 으로: min-height 는 admin_window.ui 가 위젯마다 정한 높이를 덮어씁니다.
+   Alfred 관리 창은 admin_window.ui 안에 같은 방식으로 적혀 있습니다. */
+
+QMainWindow, QDialog, QMessageBox { background:#181817; }
+QLabel, QCheckBox { background:transparent; }
+QToolTip { background:#222220; color:#f3ece1; border:1px solid #85817a; padding:4px; }
+
+/* 글자: tone = dim | ok | warn | bad | info */
+QLabel[tone="dim"] { color:#bdb6ab; }
+QLabel[tone="ok"] { color:#a9d3b4; }
+QLabel[tone="warn"] { color:#ffd166; }
+QLabel[tone="bad"] { color:#f7b3a8; }
+QLabel[tone="info"] { color:#e6cba3; }
+QLabel[role="group"] { color:#e6cba3; font-weight:bold; margin-top:6px; }
+QLabel[role="key"] { color:#bdb6ab; font-family:"D2Coding","Consolas","Malgun Gothic"; }
+
+/* 안내 띠: note = info | warn | bad */
+QLabel[note], QWidget#diskBanner { border:1px solid #b07d14; border-radius:8px; padding:8px 12px; background:#2c2410; color:#ffd166; }
+QLabel[note="info"] { border-color:#c9a878; background:#2b2822; color:#e6cba3; }
+QLabel[note="bad"] { border-color:#d0604f; background:#321d1a; color:#f7b3a8; }
+QWidget#diskBanner { border-radius:0; border-width:0 0 1px 0; padding:0; }
+QWidget#diskBanner QLabel { color:#ffd166; }
+
+/* 설정 한 줄: mark = none | changed | warn | bad (왼쪽 띠) */
+QFrame#fieldRow { background:#222220; border:1px solid #393835; border-left:4px solid #393835; border-radius:8px; }
+QFrame#fieldRow[mark="changed"] { border-left-color:#c9a878; }
+QFrame#fieldRow[mark="warn"] { border-left-color:#b07d14; }
+QFrame#fieldRow[mark="bad"] { border-left-color:#d0604f; }
+
+/* 묶음 상자 */
+QGroupBox { background:#222220; border:1px solid #393835; border-radius:10px; margin-top:27px; padding:8px 10px 10px 10px; }
+QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top left; left:2px; padding:0 2px 4px 2px; color:#f3ece1; font-weight:bold; }
+
+/* 버튼: 채움색은 창에서 하나(primary)에만 */
+QPushButton { background:transparent; color:#f3ece1; border:1px solid #85817a; border-radius:6px; padding:6px 14px; }
+QPushButton:hover { background:#31302d; }
+QPushButton:pressed, QPushButton:checked { background:#2b2822; border-color:#c9a878; }
+QPushButton:focus { border-color:#e6cba3; }
+QPushButton[role="primary"], QMessageBox QPushButton:default { background:#dcbf95; border-color:#dcbf95; color:#1d1a17; font-weight:bold; }
+QPushButton[role="primary"]:hover, QMessageBox QPushButton:default:hover { background:#c9a878; }
+QPushButton[role="primary"]:focus, QMessageBox QPushButton:default:focus { border-color:#f3ece1; }
+QPushButton[role="danger"] { border-color:#d0604f; color:#f7b3a8; }
+QPushButton[role="danger"]:hover { background:#321d1a; }
+QPushButton:disabled, QPushButton[role]:disabled { background:transparent; border-color:#393835; color:#8d8880; }
+QDialogButtonBox QPushButton { min-width:64px; }
+QMessageBox { messagebox-information-icon:url(alfred:info.svg); messagebox-warning-icon:url(alfred:warn.svg);
+  messagebox-critical-icon:url(alfred:bad.svg); messagebox-question-icon:url(alfred:ask.svg); }
+QMessageBox QPushButton { min-width:64px; }
+
+/* 색 고르기 동그라미(바탕색은 gui.py 가 넣음) */
+QToolButton[role="swatch"] { border:2px solid #222220; border-radius:15px; }
+QToolButton[role="swatch"]:hover, QToolButton[role="swatch"]:focus { border-color:#85817a; }
+QToolButton[role="swatch"]:checked { border:3px solid #f3ece1; }
+
+/* 입력 */
+QLineEdit, QComboBox, QAbstractSpinBox { background:#111110; color:#f3ece1; border:1px solid #85817a; border-radius:6px; padding:6px 8px;
+  selection-background-color:#dcbf95; selection-color:#1d1a17; }
+QPlainTextEdit, QTextEdit { background:#111110; color:#f3ece1; border:1px solid #85817a; border-radius:8px; padding:4px;
+  selection-background-color:#dcbf95; selection-color:#1d1a17; }
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color:#dcbf95; }
+QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled { color:#8d8880; border-color:#393835; }
+QComboBox QLineEdit, QAbstractSpinBox QLineEdit { border:none; padding:0; background:transparent; }
+QComboBox::drop-down { width:26px; border:none; }
+QComboBox::down-arrow { image:url(alfred:down.svg); width:10px; height:10px; }
+QAbstractSpinBox { padding-right:22px; }
+QAbstractSpinBox::up-button { subcontrol-origin:border; subcontrol-position:top right; width:22px; border:none; }
+QAbstractSpinBox::down-button { subcontrol-origin:border; subcontrol-position:bottom right; width:22px; border:none; }
+QAbstractSpinBox::up-arrow { image:url(alfred:up.svg); width:9px; height:9px; }
+QAbstractSpinBox::down-arrow { image:url(alfred:down.svg); width:9px; height:9px; }
+/* 날짜 칸과 달력 */
+QDateEdit::drop-down { subcontrol-origin:border; subcontrol-position:center right; width:26px; border:none; }
+QDateEdit::down-arrow { image:url(alfred:down.svg); width:10px; height:10px; }
+QCalendarWidget QWidget#qt_calendar_navigationbar { background:#31302d; }
+QCalendarWidget QToolButton { background:transparent; color:#f3ece1; border:none; border-radius:6px; padding:5px 8px; font-weight:bold; }
+QCalendarWidget QToolButton:hover { background:#2b2822; }
+QCalendarWidget QToolButton::menu-indicator { image:none; }
+QCalendarWidget QToolButton#qt_calendar_prevmonth { qproperty-icon:url(alfred:left.svg); }
+QCalendarWidget QToolButton#qt_calendar_nextmonth { qproperty-icon:url(alfred:right.svg); }
+QCalendarWidget QAbstractItemView { border:none; border-radius:0; }
+QCalendarWidget QAbstractItemView:disabled { color:#8d8880; }   /* 앞뒤 달의 날짜 */
+QCheckBox { spacing:8px; padding:3px 0; }
+QCheckBox::indicator, QAbstractItemView::indicator { width:16px; height:16px; border:1px solid #85817a; border-radius:4px; background:#111110; }
+QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color:#e6cba3; }
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background:#dcbf95; border-color:#dcbf95; image:url(alfred:check.svg); }
+
+/* 목록 · 표 · 나무 */
+QAbstractItemView { background:#222220; color:#f3ece1; border:1px solid #393835; border-radius:8px; outline:0;
+  gridline-color:#393835; selection-background-color:#dcbf95; selection-color:#1d1a17; }
+QListView::item, QTreeView::item { min-height:26px; padding:0 4px; }
+QListView::item:hover, QTreeView::item:hover { background:#31302d; }
+QListView::item:selected, QTreeView::item:selected { background:#dcbf95; color:#1d1a17; }
+QComboBox QAbstractItemView { border:1px solid #85817a; border-radius:0; }
+QHeaderView { background:#31302d; border:none; }
+QHeaderView::section { background:#31302d; color:#bdb6ab; border:none; border-right:1px solid #393835; border-bottom:1px solid #393835; padding:5px 8px; font-weight:bold; }
+QGraphicsView { background:#222220; border:1px solid #393835; border-radius:8px; }
+QScrollArea { background:transparent; border:none; }
+QScrollArea > QWidget > QWidget { background:transparent; }
+
+/* 탭 · 메뉴 · 상태 줄 */
+QTabWidget::pane { border:none; border-top:1px solid #393835; }
+QTabBar { background:transparent; }
+QTabBar::tab { background:transparent; color:#bdb6ab; padding:8px 16px; border:none; border-bottom:2px solid transparent; }
+QTabBar::tab:hover { color:#f3ece1; }
+QTabBar::tab:selected { color:#f3ece1; font-weight:bold; border-bottom-color:#dcbf95; }
+QTabBar::tab:focus { color:#e6cba3; }
+QMenuBar { background:#181817; color:#f3ece1; }
+QMenuBar::item { background:transparent; padding:6px 10px; }
+QMenuBar::item:selected, QMenuBar::item:pressed { background:#31302d; }
+QMenu { background:#222220; color:#f3ece1; border:1px solid #85817a; padding:4px; }
+QMenu::item { padding:6px 24px 6px 28px; border-radius:4px; }
+QMenu::item:selected { background:#31302d; }
+QMenu::item:disabled { color:#8d8880; }
+QMenu::separator { height:1px; background:#393835; margin:4px 6px; }
+QMenu::indicator { width:14px; height:14px; left:7px; border:1px solid #85817a; border-radius:4px; background:#111110; }
+QMenu::indicator:exclusive { border-radius:7px; }
+QMenu::indicator:checked { background:#dcbf95; border-color:#dcbf95; image:url(alfred:check.svg); }
+QStatusBar { background:#181817; color:#bdb6ab; }
+QStatusBar::item { border:none; }
+QSplitter::handle { background:transparent; }
+
+/* 스크롤 막대 */
+QScrollBar:vertical { background:transparent; width:12px; margin:0; border:none; }
+QScrollBar:horizontal { background:transparent; height:12px; margin:0; border:none; }
+QScrollBar::handle { background:#85817a; border-radius:3px; margin:3px; }
+QScrollBar::handle:vertical { min-height:28px; }
+QScrollBar::handle:horizontal { min-width:28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
+QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
+QAbstractScrollArea::corner { background:transparent; border:none; }

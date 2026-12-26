@@ -103,6 +103,7 @@ def test_qt_window_builds_offscreen(tmp_path, monkeypatch):
 
 
 # --- admin_window.ui (Qt Designer 로 편집하는 화면 파일) ---------------------------
+import re  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
@@ -123,6 +124,8 @@ def test_icons_are_clean_and_packaged():
     for n in ("check.svg", "up.svg", "down.svg"):
         svg = (a.ICON_DIR / n).read_text(encoding="utf-8")
         assert f"url(alfred:{n})" in _ui_text()
+        light = (a.ICON_DIR / n.replace(".", "-light.")).read_text(encoding="utf-8")
+        assert re.sub("#[0-9a-f]{6}", "", light) == re.sub("#[0-9a-f]{6}", "", svg) and light != svg    # 색만 다름
         assert "<script" not in svg and "metadata" not in svg and len(svg) < 400   # 출처 메타데이터 없이 선만
     toml = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert '"syncnote.alfred" = ["*.ui", "icons/*.svg"]' in toml
@@ -167,7 +170,8 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(a, "_load_config", lambda cp: (ac, sess, "o/r", "(기본 config.toml)", str(tmp_path)))
     monkeypatch.setattr(a, "required_missing", lambda ac: [])
     _app, w = a.build_window(None)
-    return w, sess
+    yield w, sess
+    w.close()
 
 
 def test_session_state_is_reread_on_every_refresh(window):
@@ -247,7 +251,7 @@ def test_window_is_kept_in_the_work_area_like_the_timetable_editor(window):
 
 def test_content_fits_small_laptop_screens(window):
     w, _ = window
-    lay = w.centralWidget().layout().minimumSize()
+    lay = w.ui.layout().minimumSize()
     # 1024×768·1366×768 노트북: 작업 표시줄·제목줄을 빼도 들어가야 함(예전엔 세션 경로 때문에 폭 1043)
     assert lay.width() <= 1000 and lay.height() <= 690, lay.toTuple()
     assert w.minimumSize().height() <= 690
@@ -255,7 +259,7 @@ def test_content_fits_small_laptop_screens(window):
 
 def test_long_session_path_is_elided_not_forcing_width(window):
     w, sess = window
-    lbl = w.centralWidget().findChild(object, "sess_lbl")
+    lbl = w.ui.findChild(object, "sess_lbl")
     lbl.resize(120, lbl.height())
     lbl._elider.apply()
     assert "…" in lbl.text() and str(sess) in lbl.toolTip()

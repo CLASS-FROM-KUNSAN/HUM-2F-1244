@@ -30,9 +30,9 @@ else:  # pragma: no cover
 _HEADER = re.compile(r"^\[\s*([A-Za-z0-9_.\-]+)\s*\]\s*(#.*)?$")
 _ARRAY_HEADER = re.compile(r"^\[\[\s*([A-Za-z0-9_.\-]+)\s*\]\]")
 _KEY = re.compile(r"^([A-Za-z0-9_\-]+)(\s*)=(\s*)(.*)$")
-_DECOR = re.compile(r"^#\s*[-=]{5,}\s*$")
+_DECOR = re.compile(r"^#\s*[-=─━═]{5,}\s*$")
 _SUBGROUP = re.compile(r"^#\s*-{2,}\s*(.+?)\s*-{2,}\s*$")
-_TITLE_NOISE = re.compile(r"^\[[^\]]+\]\s*|^\d+(?:-\d+)*\.\s*")
+_TITLE_NOISE = re.compile(r"^\[[^\]]+\]\s*(?:[—–-]\s*)?|^\d+(?:-\d+)*\.\s*")
 
 
 class SchemaError(ValueError):

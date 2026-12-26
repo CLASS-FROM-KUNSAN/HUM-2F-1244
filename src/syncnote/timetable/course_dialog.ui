@@ -5,6 +5,7 @@
   위젯 objectName 은 gui.py 가 찾는 이름이라 바꾸지 마세요
   (nameEdit professorEdit roomEdit courseIdEdit eclassSuggestion eclassApply languageCombo
    dayMon..daySun startTime endTime colorGrid previewLabel errorLabel buttonBox).
+  색과 모양은 모든 창이 같이 쓰는 syncnote/qt_base.qss 에 있어 Designer 미리보기에는 안 보입니다.
 -->
 <ui version="4.0">
  <class>CourseDialog</class>
@@ -16,6 +17,11 @@
    <string>수업</string>
   </property>
   <layout class="QVBoxLayout" name="rootLayout">
+   <property name="spacing"><number>10</number></property>
+   <property name="leftMargin"><number>18</number></property>
+   <property name="topMargin"><number>14</number></property>
+   <property name="rightMargin"><number>18</number></property>
+   <property name="bottomMargin"><number>16</number></property>
    <item>
     <widget class="QGroupBox" name="infoGroup">
      <property name="title"><string>수업 정보</string></property>
@@ -137,7 +143,7 @@
    <item>
     <widget class="QLabel" name="errorLabel">
      <property name="wordWrap"><bool>true</bool></property>
-     <property name="styleSheet"><string>color: #C0392B;</string></property>
+     <property name="tone" stdset="0"><string notr="true">bad</string></property>
      <property name="text"><string/></property>
     </widget>
    </item>

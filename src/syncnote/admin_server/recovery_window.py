@@ -37,10 +37,10 @@ QAbstractItemView { background:#222220; border:1px solid #85817a; outline:0; sel
 QAbstractItemView::item { min-height:30px; padding:0 8px; }
 QAbstractItemView::item:disabled { color:#8d8880; }
 QScrollBar:vertical { background:#181817; width:12px; margin:0; }
-QScrollBar::handle:vertical { background:#6b6862; border-radius:4px; min-height:32px; margin:2px; }
+QScrollBar::handle:vertical { background:#85817a; border-radius:4px; min-height:32px; margin:2px; }
 QScrollBar::add-line, QScrollBar::sub-line { height:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QPushButton { background:transparent; color:#e6dfd3; border:1px solid #85817a; border-radius:6px; padding:0 14px; min-height:34px; }
+QPushButton { background:transparent; color:#f3ece1; border:1px solid #85817a; border-radius:6px; padding:0 14px; min-height:34px; }
 QPushButton:hover { background:#31302d; }
 QPushButton:focus { border-color:#e6cba3; }
 QPushButton#save { background:#dcbf95; border-color:#dcbf95; color:#1d1a17; font-weight:bold; }
@@ -54,13 +54,13 @@ def _app():
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or os.environ.get("QT_QPA_PLATFORM")):
         raise Unavailable("화면이 없음")
     try:
-        from PySide6.QtCore import QDir
         from PySide6.QtWidgets import QApplication
+
+        from .. import qt_theme
     except ImportError as exc:
         raise Unavailable(str(exc)) from exc
-    from ..alfred.admin_gui import ICON_DIR
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    QDir.setSearchPaths("alfred", [str(ICON_DIR)])
+    qt_theme.apply(app)
     return app
 
 
@@ -88,7 +88,9 @@ def _frame(dialog, title: str, hint: str):
     """제목 · 안내 · 스크롤되는 줄들. (전체 배치, 줄 배치)."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
-    dialog.setStyleSheet(STYLE)
+
+    from .. import qt_theme
+    dialog.setStyleSheet(qt_theme.recolor(STYLE))
     dialog.setWindowTitle("관리 서버 보안 질문")
     dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)     # 검은 창 뒤에 숨지 않게
     outer = QVBoxLayout(dialog)

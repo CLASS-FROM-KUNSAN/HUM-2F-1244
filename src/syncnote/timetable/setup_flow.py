@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import reqcheck, setup_failures, setup_history, setupcheck
+from .. import qt_theme, reqcheck, setup_failures, setup_history, setupcheck
 from . import eclass_fetch
 
 REPO_ROOT = eclass_fetch.REPO_ROOT
@@ -64,10 +64,10 @@ STEPS = (
     ("check", "4. 환경 점검 · 오디오 장치"),
 )
 ICON = {"wait": "○", "run": "⏳", "ok": "✔", "warn": "⚠", "fail": "✖", "skip": "–"}
-COLOR = {"wait": "#6B7280", "run": "#2F6FB5", "ok": "#15803D", "warn": "#B45309",
-         "fail": "#C0392B", "skip": "#6B7280"}
-MARK = {"O": ("✔", "#15803D"), "X": ("✖", "#C0392B"), "-": ("–", "#6B7280"),
-        "!": ("⚠", "#B45309")}
+COLOR = {"wait": "text-2", "run": "info-text", "ok": "ok-text", "warn": "warn-text",
+         "fail": "bad-text", "skip": "text-2"}                      # tokens.css 의 이름
+MARK = {"O": ("✔", "ok-text"), "X": ("✖", "bad-text"), "-": ("–", "text-2"),
+        "!": ("⚠", "warn-text")}
 
 
 def last_json(text: str) -> Any:
@@ -155,7 +155,7 @@ class SetupFlow(QDialog):
         self.stack.addWidget(self.result_scroll)
         split.addWidget(self.stack)
         split.setStretchFactor(1, 3)
-        split.setSizes([240, 640])
+        split.setSizes([280, 600])
         lay.addWidget(split, 1)
 
         bb = QDialogButtonBox()
@@ -177,6 +177,7 @@ class SetupFlow(QDialog):
         self._poll = QTimer(self)
         self._poll.setInterval(400)
         self._poll.timeout.connect(self._check_password_window)
+        qt_theme.changed.connect(self._recolor)
 
     # -- 실행할 명령(테스트에서 바꿔 끼움) ---------------------------------
     def venv_path(self) -> Path:
@@ -427,6 +428,7 @@ class SetupFlow(QDialog):
                 title = dict(STEPS)[key]
                 it.setText(f"{ICON[state]}  {title}" + (f"\n     {note}" if note else ""))
                 it.setToolTip(note)
+                it.setForeground(qt_theme.color(COLOR[state]))
 
     def _next(self) -> None:
         if not self._queue:
@@ -769,16 +771,23 @@ class SetupFlow(QDialog):
         self.close_btn.clicked.disconnect()
         self.close_btn.clicked.connect(self.accept)
 
+    def _recolor(self) -> None:
+        """화면 모드가 바뀌면 글 안에 넣은 색을 다시."""
+        for key, state in self.state.items():
+            self._mark(key, state, self.notes.get(key, ""))
+        if self.result_scroll.widget() is not None:
+            self.result_scroll.setWidget(self._build_results())
+
     def _row(self, grid: QGridLayout, r: int, mark: str, name: str, detail: str) -> None:
         """아이콘 | 굵은 이름 + (아래 줄) 회색 설명. 한 칸에 쌓아 긴 이름이 설명을
         밀어내지 않게 하고, 좁으면 줄바꿈됩니다."""
-        icon, color = MARK.get(mark, ("•", "#6B7280"))
-        a = QLabel(f"<span style='color:{color}; font-weight:bold'>{icon}</span>")
+        icon, color = MARK.get(mark, ("•", "text-2"))
+        a = QLabel(qt_theme.fill(f"<span style='color:var(--{color}); font-weight:bold'>{icon}</span>"))
         a.setAlignment(Qt.AlignmentFlag.AlignTop)
         text = f"<b>{_esc(name)}</b>"
         if detail:
-            text += f"<br><span style='color:#4B5563'>{_esc(detail)}</span>"
-        b = QLabel(text)
+            text += f"<br><span style='color:var(--text-2)'>{_esc(detail)}</span>"
+        b = QLabel(qt_theme.fill(text))
         b.setTextFormat(Qt.TextFormat.RichText)
         b.setWordWrap(True)
         b.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -878,8 +887,8 @@ class SetupFlow(QDialog):
         if d is None:
             self._row(grid, r, "X", "doctor", "결과를 읽지 못했습니다(출력 보기)")
         else:
-            verdict = QLabel(f"<b style='color:{'#15803D' if d.get('ok') else '#C0392B'}'>"
-                             f"{_esc(d.get('verdict', ''))}</b>")
+            verdict = QLabel(f"<b>{_esc(d.get('verdict', ''))}</b>")
+            verdict.setProperty("tone", "ok" if d.get("ok") else "bad")
             grid.addWidget(verdict, r, 0, 1, 3)
             r += 1
             for label, value in d.get("info", []):
@@ -913,9 +922,9 @@ class SetupFlow(QDialog):
                 key = g.get("config_key", "")
                 want = str(cfg.get(key, "") or "") if key else ""
                 title = g["title"] + (f"  → {key}" if key else "")
-                head = QLabel(f"<b>{_esc(title)}</b>" + (
-                    f" <span style='color:#6B7280'>(지금 설정: {_esc(want) or '기본 장치'})</span>"
-                    if key else ""))
+                head = QLabel(qt_theme.fill(f"<b>{_esc(title)}</b>" + (
+                    f" <span style='color:var(--text-2)'>(지금 설정: {_esc(want) or '기본 장치'})</span>"
+                    if key else "")))
                 head.setStyleSheet("margin-top: 6px;")
                 grid.addWidget(head, r, 0, 1, 3)
                 r += 1
@@ -938,8 +947,8 @@ class SetupFlow(QDialog):
                             tags.append(f"소리 들어옴(최대 {d_.get('peak', 0):.3f})")
                     self._row(grid, r, mark, d_["name"], " · ".join(tags))
                     r += 1
-            head = QLabel("<b>화면</b>  <span style='color:#6B7280'>"
-                          "→ [recording.video] monitor (0 = 전체 바탕화면)</span>")
+            head = QLabel(qt_theme.fill("<b>화면</b>  <span style='color:var(--text-2)'>"
+                                        "→ [recording.video] monitor (0 = 전체 바탕화면)</span>"))
             head.setStyleSheet("margin-top: 6px;")
             grid.addWidget(head, r, 0, 1, 3)
             r += 1
@@ -948,7 +957,7 @@ class SetupFlow(QDialog):
                 r += 1
             hint = QLabel("config.toml 에는 장치 이름의 일부만 적어도 됩니다(부분 일치). "
                           "파일 → 설정 편집 에서 바꿀 수 있습니다.")
-            hint.setStyleSheet("color: #6B7280;")
+            hint.setProperty("tone", "dim")
             hint.setWordWrap(True)
             grid.addWidget(hint, r, 0, 1, 3)
         lay.addWidget(box)

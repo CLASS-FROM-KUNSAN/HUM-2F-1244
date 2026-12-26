@@ -98,6 +98,32 @@ def qt_app():
 
 
 @pytest.fixture(autouse=True)
+def _own_window_theme(tmp_path, monkeypatch):
+    """화면 모드 선택을 진짜 사용자 설정에 쓰지 않고, 입힌 디자인이 다음 시험의 글자 폭·색을 바꾸지 않게."""
+    try:
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+
+        from syncnote import qt_theme
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(qt_theme, "_store", lambda: QSettings(str(tmp_path / "window.ini"), QSettings.Format.IniFormat))
+    app = QApplication.instance()
+    was = (app.palette(), app.font(), app.style().objectName()) if app else None
+    yield
+    app = QApplication.instance()
+    if app is not None and qt_theme._theme.table is not None:
+        from PySide6.QtGui import QFont, QPalette
+        qt_theme._theme.table = None
+        app.setStyleSheet("")
+        if was:
+            app.setStyle(was[2])
+        app.setPalette(was[0] if was else QPalette())
+        app.setFont(was[1] if was else QFont())
+
+
+@pytest.fixture(autouse=True)
 def _no_setup_flow_in_tests(monkeypatch):
     """편집기 저장 뒤 설치·점검(setup.bat·pip install)을 테스트에서는 끔.
     그 흐름을 시험하는 테스트는 명령을 가짜로 바꾸고 직접 켭니다."""

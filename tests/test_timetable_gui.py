@@ -188,8 +188,9 @@ def test_dark_palette_keeps_day_names_readable(app, win):
                  and i.toPlainText() in ("월", "화", "수", "목", "금")]
         assert len(heads) == 5
         bg = s.backgroundBrush().color().lightness()
-        for h in heads:
-            assert abs(h.defaultTextColor().lightness() - bg) > 100, h.toPlainText()
+        for h in heads:                      # 오늘 요일은 채움색 위의 글자
+            on = s.theme.accent.lightness() if h.defaultTextColor() == s.theme.on_accent else bg
+            assert abs(h.defaultTextColor().lightness() - on) > 100, h.toPlainText()
     finally:
         app.setPalette(old)
         app.processEvents()
@@ -788,7 +789,7 @@ def _block(win, name, day):
 
 
 def _red(block):
-    return block.pen().color().name().lower() == "#c0392b"
+    return block.pen().color() == gui.qt_theme.color("warn-text")
 
 
 def _with_overlap(win, extra):

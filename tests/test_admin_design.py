@@ -4,7 +4,6 @@ import re
 
 import pytest
 
-from syncnote import alfred
 from syncnote.admin_server.core import APPS, STATIC
 
 _DARK, _LIGHT = (dict(re.findall(r"--([\w-]+):\s*([^;]+);", x))
@@ -73,12 +72,36 @@ def test_control_boundary_contrast(line, bg, theme):
     assert contrast(line, bg, theme) >= 3
 
 
-def test_colors_match_the_qt_window():
-    """웹과 Qt 관리 창이 따로 놀지 않게. line-strong 만 대비 때문에 다름."""
-    from pathlib import Path
-    qt = (Path(alfred.__file__).parent / "admin_window.ui").read_text(encoding="utf-8").lower()
-    colors = {k: v.lower() for k, v in TOKENS.items() if v.startswith("#") and k != "line-strong"}
-    assert not {k: v for k, v in colors.items() if v not in qt}
+def test_windows_screens_use_only_these_colors():
+    """Qt 화면(.ui · qt_base.qss · 보안 질문 창)은 다크 값만 적음. 라이트는 qt_theme 이 이름으로 바꾸므로 표에 없는 색은 안 바뀜."""
+    from syncnote.admin_server import recovery_window
+    src = STATIC.parents[1]
+    qt = {n: (src / n).read_text(encoding="utf-8").lower() for n in ("alfred/admin_window.ui", "qt_base.qss", "timetable/course_dialog.ui")}
+    qt["recovery_window"] = recovery_window.STYLE
+    dark = {k: v.lower() for k, v in _DARK.items() if v.startswith("#")}
+    for name, text in qt.items():
+        assert set(re.findall(r"#[0-9a-f]{6}\b", text)) <= set(dark.values()), name
+    assert not {k: v for k, v in dark.items() if v not in qt["alfred/admin_window.ui"]}
+
+
+def test_windows_code_does_not_hardcode_colors():
+    src = STATIC.parents[1]
+    for name in ("timetable/gui.py", "timetable/config_wizard.py", "timetable/setup_flow.py", "timetable/eclass_fetch.py",
+                 "alfred/admin_gui.py", "settings_knowledge.py", "qt_theme.py"):
+        found = set(re.findall(r"""#[0-9a-fA-F]{3,6}\b(?=["';])""", (src / name).read_text(encoding="utf-8")))
+        assert not found, (name, found)
+        assert "GlobalColor" not in (src / name).read_text(encoding="utf-8"), name
+
+
+def test_icons_use_the_same_colors():
+    icons = STATIC.parents[1] / "alfred" / "icons"
+    for p in icons.glob("*.svg"):
+        want = _LIGHT if p.stem.endswith("-light") else _DARK
+        assert set(re.findall(r"#[0-9a-f]{6}", p.read_text(encoding="utf-8"))) <= set(want.values()), p.name
+        if not p.stem.endswith("-light"):
+            assert (icons / f"{p.stem}-light.svg").exists(), p.name
+    used = set(re.findall(r"url\(alfred:(\w+)\.svg\)", (STATIC.parents[1] / "qt_base.qss").read_text(encoding="utf-8")))
+    assert all((icons / f"{n}.svg").exists() for n in used)
 
 
 def test_every_page_picks_the_theme_before_it_is_drawn():
@@ -92,12 +115,6 @@ def test_ios_date_and_time_boxes_are_drawn_like_the_others():
     rule = re.search(r"input\[type=date\],input\[type=time\]\{([^}]*)\}", UI).group(1)
     assert "-webkit-appearance:none" in rule and "min-width:0" in rule
     assert not re.search(r"repeat\(\d+,1fr\)|:1fr 1fr", UI), "1fr 은 내용보다 좁아지지 않음 → minmax(0,1fr)"
-
-
-def test_the_windows_timetable_uses_the_light_colors():
-    text = (STATIC.parents[1] / "timetable" / "gui.py").read_text(encoding="utf-8")
-    warm = dict(re.findall(r'"(\w+)": "(#[0-9a-f]{6})"', text.split("WARM = {")[1].split("}")[0]))
-    assert len(warm) == 11 and set(warm.values()) <= set(THEMES["light"].values())
 
 
 def test_dialog_buttons_and_errors_stay_in_view():
@@ -128,3 +145,9 @@ def test_the_relay_uses_these_very_files():
         made.append(pages.gate("t", SimpleNamespace(**{**vars(v), "step": step})))
     for body in (m.decode().split("<body>")[1] for m in made):
         assert {c for m in re.findall(r'class="([^"]+)"', body) for c in m.split()} <= defined
+
+
+def test_the_home_button_says_where_it_goes():
+    """글자 없이 그림만 있는 버튼이라 화면 낭독기와 마우스 설명에는 이름이 있어야 함."""
+    for n in ("alfred.html", "timetable.html"):
+        assert '<a class="back" href="/" aria-label="홈으로" title="홈으로"><svg' in HTML[n], n

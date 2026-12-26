@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import qt_theme
 from .. import settings_knowledge as K
 from .. import settings_schema as S
 
@@ -60,6 +62,11 @@ def _fmt(value: Any) -> str:
     return S.render(value)
 
 
+def _plain(text: str) -> str:
+    """주석의 **강조** 표시를 뗌(별표가 그대로 보이던 것). `**/node_modules` 같은 경로는 그대로."""
+    return re.sub(r"\*\*(?=[^\s*/])([^*\n]+?)\*\*", r"\1", text)
+
+
 class FieldRow(QFrame):
     """설정 한 줄: 제목 · 키 · 입력 · 설명 · 기본값으로."""
 
@@ -72,11 +79,11 @@ class FieldRow(QFrame):
         lay.setSpacing(3)
 
         head = QHBoxLayout()
-        title = QLabel(f"<b>{_esc(f.title)}</b>")
+        title = QLabel(f"<b>{_esc(_plain(f.title))}</b>")
         title.setWordWrap(True)
         head.addWidget(title, 1)
         key = QLabel(f.dotted)
-        key.setStyleSheet("color: #6B7280; font-family: Consolas, monospace;")
+        key.setProperty("role", "key")
         key.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         head.addWidget(key)
         lay.addLayout(head)
@@ -99,13 +106,13 @@ class FieldRow(QFrame):
             lay.addWidget(self.toggle_label)
         rest = S.help_without_toggle(f)
         if rest:
-            help_ = QLabel(rest)
+            help_ = QLabel(_plain(rest))
             help_.setWordWrap(True)
-            help_.setStyleSheet("color: #6B7280;")
+            help_.setProperty("tone", "dim")
             lay.addWidget(help_)
         self.note = QLabel()
         self.note.setWordWrap(True)
-        self.note.setStyleSheet("color: #C0392B;")
+        self.note.setProperty("tone", "bad")
         self.note.hide()
         lay.addWidget(self.note)
         # 값이 어긋나면 '읽을 수 없습니다' 대신: 원문 · 코드가 아는 설정 · 추측 · 교차검증 부탁
@@ -113,7 +120,7 @@ class FieldRow(QFrame):
         self.mismatch.setWordWrap(True)
         self.mismatch.setTextFormat(Qt.TextFormat.RichText)
         self.mismatch.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.mismatch.setStyleSheet("color: #7C2D12; background: #FFF7ED; padding: 6px;")
+        self.mismatch.setProperty("note", "warn")
         self.mismatch.hide()
         lay.addWidget(self.mismatch)
         self.fix_btn = QPushButton()
@@ -133,11 +140,13 @@ class FieldRow(QFrame):
         elif k == "int":
             w = QSpinBox()
             w.setRange(-1_000_000_000, 1_000_000_000)
+            qt_theme.no_wheel(w)
             w.valueChanged.connect(self._changed)
         elif k == "float":
             w = QDoubleSpinBox()
             w.setRange(-1e9, 1e9)
             w.setDecimals(3)
+            qt_theme.no_wheel(w)
             w.valueChanged.connect(self._changed)
         elif k == "list":
             w = QPlainTextEdit()
@@ -214,20 +223,19 @@ class FieldRow(QFrame):
             return
         tg = self.tg
         if not tg.complete:
-            self.toggle_label.setStyleSheet("color: #92400E; background: #FEF3C7; padding: 4px;")
+            qt_theme.mark(self.toggle_label, "note", "warn")
             self.toggle_label.setText(TOGGLE_HOWTO.format(name=_esc(self.dlg.example_name),
                                                           key=_esc(self.field.key)))
             return
-        self.toggle_label.setStyleSheet("")
         on_now = bool(self.editor.isChecked())
 
         def line(word: str, desc: str, is_on: bool) -> str:
-            mark = " <span style='color:#6B7280'>(기본)</span>" if tg.default is is_on else ""
+            mark = " <span style='color:var(--text-2)'>(기본)</span>" if tg.default is is_on else ""
             if is_on == on_now:
-                color = "#15803D" if is_on else "#B45309"
+                color = "var(--ok-text)" if is_on else "var(--warn-text)"
                 return (f"<div style='color:{color}'><b>● {word} — {_esc(desc)}</b>{mark}</div>")
-            return f"<div style='color:#6B7280'>○ {word} — {_esc(desc)}{mark}</div>"
-        self.toggle_label.setText(line("켬", tg.on, True) + line("끔", tg.off, False))
+            return f"<div style='color:var(--text-2)'>○ {word} — {_esc(desc)}{mark}</div>"
+        self.toggle_label.setText(qt_theme.fill(line("켬", tg.on, True) + line("끔", tg.off, False)))
 
     def reset(self) -> None:
         self.set_value(self.field.value)
@@ -255,16 +263,14 @@ class FieldRow(QFrame):
         off_default = v is not _BAD and v != self.field.value
         issues = self.dlg.issues_for(self.field)
         rep = self.dlg.report_for(self.field, self)
-        color = ("#C0392B" if (bad or issues) else "#EA580C" if rep
-                 else "#2F6FB5" if changed else "transparent")
-        self.setStyleSheet(f"#fieldRow {{ border-left: 4px solid {color}; }}")
+        qt_theme.mark(self, "mark", "bad" if (bad or issues) else "warn" if rep else "changed" if changed else "none")
         self.reset_btn.setVisible(off_default or bad)
         self._render_toggle()
         self.note.hide()
         self.mismatch.setVisible(bool(rep))
         self._suggestion = rep.suggestion if rep else K.MISSING
         if rep:
-            self.mismatch.setText(K.html(rep))
+            self.mismatch.setText(qt_theme.fill(K.html(rep)))
         show_fix = self._suggestion is not K.MISSING and self._suggestion != v
         self.fix_btn.setVisible(show_fix)
         if show_fix:
@@ -355,7 +361,7 @@ class SettingsDialog(QDialog):
         self.broken_banner.setWordWrap(True)
         self.broken_banner.setTextFormat(Qt.TextFormat.RichText)
         self.broken_banner.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.broken_banner.setStyleSheet("color: #92400E; background: #FEF3C7; padding: 6px;")
+        self.broken_banner.setProperty("note", "warn")
         lay.addWidget(self.broken_banner)
         self._show_broken()
 
@@ -365,7 +371,7 @@ class SettingsDialog(QDialog):
         banner = QHBoxLayout()
         self.example_banner = QLabel()
         self.example_banner.setWordWrap(True)
-        self.example_banner.setStyleSheet("color: #1E3A8A; background: #DBEAFE; padding: 6px;")
+        self.example_banner.setProperty("note", "info")
         banner.addWidget(self.example_banner, 1)
         self.reload_btn = QPushButton("새 설명 불러오기")
         self.reload_btn.clicked.connect(self.reload_example)
@@ -410,6 +416,7 @@ class SettingsDialog(QDialog):
         bb = QDialogButtonBox()
         self.create_btn = bb.addButton("저장" if self.edit_mode else "만들기",
                                        QDialogButtonBox.ButtonRole.AcceptRole)
+        self.create_btn.setProperty("role", "primary")
         bb.addButton(QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._try_accept)
         bb.rejected.connect(self.reject)
@@ -421,6 +428,7 @@ class SettingsDialog(QDialog):
         self._timer.timeout.connect(self.revalidate)
 
         self.revalidate()
+        qt_theme.changed.connect(self.revalidate)       # 글 안에 넣은 색도 바꿈
         self._build_tree()
         first = self.tree.topLevelItem(0)
         self.tree.setCurrentItem(first)
@@ -606,14 +614,14 @@ class SettingsDialog(QDialog):
         self.check_list.clear()
         for p in self.problem_list:
             it = QListWidgetItem(f"⚠ {p}")
-            it.setForeground(Qt.GlobalColor.darkRed)
+            it.setForeground(qt_theme.color("bad-text"))
             self.check_list.addItem(it)
         n = len(self.problem_list)
         changed = len(self.changes())
-        self.check_label.setText(
-            (f"<b style='color:#C0392B'>설정 검사: 문제 {n}건</b> — 눌러서 해당 항목으로 이동"
-             if n else "<b style='color:#15803D'>설정 검사: 문제 없음 ✔</b>")
-            + f" · 바꾼 항목 {changed}개")
+        self.check_label.setText(qt_theme.fill(
+            (f"<b style='color:var(--bad-text)'>설정 검사: 문제 {n}건</b> — 눌러서 해당 항목으로 이동"
+             if n else "<b style='color:var(--ok-text)'>설정 검사: 문제 없음 ✔</b>")
+            + f" · 바꾼 항목 {changed}개"))
         self.check_list.setVisible(bool(n))
         line = self.check_list.fontMetrics().lineSpacing() + 6
         self.check_list.setFixedHeight(min(5, max(1, n)) * line + 6)
@@ -706,22 +714,23 @@ class SettingsDialog(QDialog):
                    if not (self.search.text().strip() or self.only_changed.isChecked())
                    else "찾는 항목이 없습니다.")
             lab = QLabel(msg)
-            lab.setStyleSheet("color: #6B7280;")
+            lab.setProperty("tone", "dim")
             lay.addWidget(lab)
         for title, fields in blocks:
             head = QLabel(f"<h3 style='margin:8px 0 2px 0'>{_esc(title)}</h3>")
+            head.setWordWrap(True)                          # 긴 제목이 창 밖으로 나가지 않게
             lay.addWidget(head)
             sec = next((s for s in self.sections if f"[{s.path}]" in title), None)
             if sec is not None and sec.doc:
-                d = QLabel(sec.doc)
+                d = QLabel(_plain(sec.doc))
                 d.setWordWrap(True)
-                d.setStyleSheet("color: #6B7280;")
+                d.setProperty("tone", "dim")
                 lay.addWidget(d)
             group = None
             for f in fields:
                 if f.group and f.group != group:
                     g = QLabel(f"— {f.group} —")
-                    g.setStyleSheet("color: #2F6FB5; font-weight: bold; margin-top: 6px;")
+                    g.setProperty("role", "group")
                     lay.addWidget(g)
                 group = f.group
                 row = FieldRow(self, f)
