@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..logging_setup import get as get_logger
 from . import pages
-from .gate import SESSION_SEC, STEPS
+from .gate import COOKIE_SEC, STEPS
 
 log = get_logger("stream.hub")
 
@@ -184,7 +184,7 @@ def make_server(hub: Hub, *, host: str, port: int, path: str, codec: str, token:
                     return v
             return ""
 
-        def _set_cookie(self, ticket: str, age: int = SESSION_SEC) -> None:
+        def _set_cookie(self, ticket: str, age: int = COOKIE_SEC) -> None:
             self.send_header("Set-Cookie", f"{cookie}={ticket}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}"
                              + ("; Secure" if https else ""))
 
@@ -205,7 +205,7 @@ def make_server(hub: Hub, *, host: str, port: int, path: str, codec: str, token:
         def _home(self, ticket: str = "", *, forget: bool = False) -> None:
             self.send_response(303)
             if ticket or forget:
-                self._set_cookie(ticket, 0 if forget else SESSION_SEC)
+                self._set_cookie(ticket, 0 if forget else COOKIE_SEC)
             self.send_header("Location", "/")
             self.send_header("Content-Length", "0")
             self.end_headers()

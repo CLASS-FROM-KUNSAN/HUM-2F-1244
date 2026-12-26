@@ -43,9 +43,9 @@ class Door:
         return totp.code_at(KEY, int(self.t // totp.STEP))
 
     def enter(self, ip=PHONE):
-        v = self.g.submit("student", self.g.look("", ip).ticket, ip, SID, PW)
+        t = self.g.look("", ip).ticket
+        v = self.g.submit("student", t, ip, SID, PW)
         assert v.step == "pc", v
-        t = self.last(v, ip)
         v = self.g.submit("pc", t, ip, USER, WPW)
         return v.ticket or t, v
 
@@ -107,6 +107,122 @@ def test_listening_keeps_the_session_but_an_open_tab_does_not():
     assert not d.g.keeper.has(b) and d.g.ok(a, PHONE)
     d.t += 8 * 3600
     assert not d.g.still(a, PHONE)                                                 # 듣고 있어도 8시간이면 끝
+
+
+# -- 온라인 여부로 끝내기 · 나가기 ------------------------------------------------------
+def online(d, on):
+    d.g._online = on if callable(on) else lambda ip: on
+
+
+def test_an_online_device_stays_in_and_an_offline_one_is_put_out(tmp_path):
+    d = Door(tmp_path)
+    a, _ = d.enter()
+    b, _ = d.enter(TABLET)
+    online(d, True)
+    d.g.sweep()
+    d.t += 30 * 3600
+    assert d.g.ok(a, PHONE) and d.g.ok(b, TABLET)                                  # 30시간 쓰지 않아도 그대로
+    online(d, lambda ip: ip != PHONE)
+    d.g.sweep()
+    d.t += gate.OFFLINE_SEC - 1
+    d.g.sweep()
+    assert d.g.ok(a, PHONE)
+    d.t += 1
+    d.g.sweep()
+    assert not d.g.still(a, PHONE) and not d.g.ok(a, PHONE) and d.g.ok(b, TABLET)
+    online(d, True)
+    v = d.g.look(a, PHONE)                                                         # 다시 켜져도 예전 쿠키로는 안 됨
+    assert v.step == "student" and "오프라인" in v.error and v.ticket != a
+    assert not d.g.alarm.public()["blocked"] and d.enter()[1].step == "done"        # 차단이 아니라 다시 로그인
+    assert "기기가 오프라인이 됨" in (tmp_path / "stream" / "audit.jsonl").read_text(encoding="utf-8")
+
+
+def test_the_check_runs_by_itself_while_streaming(monkeypatch):
+    monkeypatch.setattr(gate, "SWEEP_SEC", 0.01)
+    d = Door()
+    a, _ = d.enter()
+    online(d, True)
+    d.g.start()
+
+    def until(ok):
+        end = time.monotonic() + 5
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.01)
+        return ok()
+    assert until(lambda: d.g.keeper.entered()[0].online)
+    online(d, False)
+    assert until(lambda: d.g.keeper.entered()[0].off_since)
+    d.t += gate.OFFLINE_SEC
+    assert until(lambda: not d.g.keeper.has(a))
+    d.g.close()
+
+
+def test_a_short_drop_or_an_unknown_state_ends_nothing():
+    d = Door()
+    a, _ = d.enter()
+    online(d, True)
+    d.g.sweep()
+    for on in (False, True, False, None, False):                                   # 이어서 1분이 아니면 처음부터 셈
+        online(d, on)
+        d.t += gate.OFFLINE_SEC - 1
+        d.g.sweep()
+    assert d.g.ok(a, PHONE)
+
+
+def test_a_device_never_seen_online_falls_back_to_the_clock():
+    d = Door()
+    a, _ = d.enter()
+    online(d, False)
+    for _ in range(3):
+        d.t += 120
+        d.g.sweep()
+    assert d.g.ok(a, PHONE)
+    d.t += 31 * 60
+    assert not d.g.ok(a, PHONE)
+
+
+def test_this_pc_losing_tailscale_is_not_everyone_going_offline(monkeypatch):
+    g = gate.Gate(alarm=gate.StreamAlarm(secret=lambda: ""))
+    dev = lambda me, phone: [tailnet.Device("pc", "pc", "pc.x", ("100.64.0.1",), me, True),  # noqa: E731
+                             tailnet.Device("phone", "phone", "phone.x", (PHONE,), phone)]
+    for items, want in ((dev(True, True), True), (dev(True, False), False), (dev(False, False), None), (None, None), ([], None)):
+        monkeypatch.setattr(g._devices, "get", lambda fresh=False, items=items: items)
+        assert g._online(PHONE) is want
+    monkeypatch.setattr(g._devices, "get", lambda fresh=False: dev(False, False))
+    assert g._online("100.64.0.1") is True and g._online(TABLET) is None
+
+
+def test_a_logged_out_cookie_is_dead_and_its_return_is_recorded(tmp_path):
+    d = Door(tmp_path)
+    t, _ = d.enter()
+    d.g.logout(t, PHONE)
+    log = lambda: (tmp_path / "stream" / "audit.jsonl").read_text(encoding="utf-8")  # noqa: E731
+    assert not d.g.ok(t, PHONE) and not d.g.still(t, PHONE)
+    d.g.look(t, PHONE)
+    assert "나가기" in log() and "끝난 쿠키" not in log()                             # 바로 뒤에 늦게 닿은 요청
+    d.t += 60
+    for _ in range(3):
+        assert d.g.look(t, PHONE).step == "student"
+    assert log().count("끝난 쿠키") == 1 and t not in log() and t not in repr(d.g.keeper._graves)
+    assert d.enter()[1].step == "done"
+
+
+def test_a_cookie_seen_from_another_device_ends_that_login():
+    d = Door()
+    t, _ = d.enter()
+    assert d.g.look(t, TABLET).step == "student" and not d.g.ok(t, PHONE)
+
+
+def test_logging_out_during_the_last_step_does_not_bring_the_login_back():
+    d = Door()
+    t = d.g.submit("student", d.g.look("", PHONE).ticket, PHONE, SID, PW).ticket or next(iter(d.g.keeper._sessions))
+
+    def pc(u, p):
+        d.g.logout(t, PHONE)
+        return True, u
+    d.g._pc = pc
+    v = d.g.submit("pc", t, PHONE, USER, WPW)
+    assert v.step != "done" and not d.g.ok(t, PHONE) and not d.g.keeper.entered()
 
 
 # -- 틀림 · 경보 -------------------------------------------------------------------
@@ -298,7 +414,8 @@ def test_the_stream_opens_after_all_gates_and_logout_cuts_it(web):
     r = w.req("GET", "/live", Cookie=cookie)
     w.hub.publish(b"one")
     assert r.status == 200 and r.read(3) == b"one"
-    assert w.req("POST", "/logout", "", Cookie=cookie).status == 303
+    out = w.req("POST", "/logout", "", Cookie=cookie)
+    assert out.status == 303 and "Max-Age=0" in out.getheader("Set-Cookie")
     w.hub.publish(b"two")
     assert r.read() == b"" and w.req("GET", "/live", Cookie=cookie).status == 401
 

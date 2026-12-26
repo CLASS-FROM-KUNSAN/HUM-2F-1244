@@ -272,6 +272,7 @@ class Session:
         here = None if s.ts_enabled else (
             lambda ip: checks.DeviceResult(ip in ("127.0.0.1", "::1"), ip, "이 PC", "not_tailnet"))
         g = gate.Gate(state=self.state, allowed=s.allowed_devices, device_check=here, on_alarm=self.on_alarm)
+        g.start()                                # 오프라인이 된 기기의 접속을 끝냄
         if self.state is not None:
             try:                                 # admin_unlock.bat 이 접속·경보·허용 기기 등을 관리하는 길. 못 열어도 송출은 계속
                 self._console = console.Console(g.console, self.state, "stream")
@@ -790,6 +791,8 @@ class Session:
             self._screen.close()
         if self._console is not None:
             self._console.close()
+        if self._gate is not None:
+            self._gate.close()
         if self._server is not None:
             try:
                 self._server.shutdown()

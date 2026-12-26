@@ -31,7 +31,10 @@ from ..logging_setup import get as get_logger
 
 log = get_logger("stream.gate")
 
-SESSION_SEC = 8 * 3600                    # 쿠키 수명 = 게이트의 절대 기한
+COOKIE_SEC = 30 * 24 * 3600               # 브라우저가 쿠키를 갖고 있는 시간. 언제 끝나는지는 서버가 정함(송출이 끝나면 모두 끝)
+OFFLINE_SEC = 60                          # 이만큼 이어서 오프라인이면 끝냄(Wi-Fi 에서 LTE 로 바뀌는 정도는 넘김)
+SWEEP_SEC = 15
+LATE_SEC = 10                             # 나가기 직전에 보낸 요청이 늦게 닿는 것은 이상한 일로 적지 않음
 STEPS = ("student", "pc", "totp")
 NOT_READY = "이 PC 에 학번·비밀번호가 저장돼 있지 않아 로그인할 수 없습니다. PC 에서 scripts\\set_password.bat 을 실행하세요."
 REASON = {
@@ -42,6 +45,11 @@ REASON = {
 }
 WRONG = {"student": "학번 또는 비밀번호가 맞지 않습니다.", "pc": "Windows 사용자명 또는 비밀번호가 맞지 않습니다.",
          "totp": "코드가 맞지 않거나 이미 쓴 코드입니다. 새 코드가 나오면 다시 넣으세요."}
+ENDED = {
+    "offline": "이 기기가 Tailscale 에서 오프라인이 되어 접속을 끝냈습니다. 다시 확인하세요.",
+    "dropped": "송출하는 PC 에서 이 접속을 끊었습니다. 다시 확인하세요.",
+    "expired": "오래 쓰지 않아 접속이 끝났습니다. 다시 확인하세요.",
+}
 LABEL = {"student": "학번", "pc": "Windows 계정", "totp": "인증 앱 코드"}
 
 
@@ -83,6 +91,14 @@ class StreamAlarm(AL.Alarm):
 
 
 class _Keeper(Gatekeeper):
+    def _over(self, s: Session, t: float) -> bool:
+        """온라인 여부를 알 수 있는 접속은 시간으로 끝내지 않음(Gate.sweep 이 오프라인을 보고 끝냄)."""
+        return not (s.online and s.step == "done") and super()._over(s, t)
+
+    def entered(self) -> list[Session]:
+        with self._lock:
+            return self._entered()
+
     def has(self, sid: str) -> bool:
         with self._lock:
             return sid in self._sessions
@@ -108,7 +124,7 @@ class Gate:
                  student_check: Callable[[str, str], bool] = checks.check_student,
                  pc_check: Callable[[str, str], tuple[bool, str]] = checks.check_pc,
                  alarm: AL.Alarm | None = None, on_alarm: Callable[[str], None] | None = None,
-                 now: Callable[[], float] = time.time) -> None:
+                 online: Callable[[str], bool | None] | None = None, now: Callable[[], float] = time.time) -> None:
         self.keeper = _Keeper(now=now)
         self.alarm = alarm or StreamAlarm(state, now=now)
         self.audit = Audit(folder(state) / "audit.jsonl" if state is not None else None, now=now)
@@ -116,7 +132,58 @@ class Gate:
         self.allowed = list(allowed)                          # 서버 PC 창에서 바꾸면 바로 적용
         self._check_ip = device_check or (lambda ip: checks.check_device(ip, self._devices, allowed=self.allowed))
         self._student, self._pc, self._on_alarm = student_check, pc_check, on_alarm
+        self._online = online or (self._seen_online if device_check is None else lambda _ip: None)
+        self._now, self._stop, self._late = now, threading.Event(), set()
         self._busy = threading.Lock()
+
+    # -- 오프라인이 된 기기 내보내기 --------------------------------------------------
+    def _seen_online(self, ip: str) -> bool | None:
+        """Tailscale 목록의 온라인 표시. 알 수 없으면 None — 이 PC 쪽이 끊긴 것을 모두 오프라인으로 보지 않게."""
+        items = self._devices.get()
+        me = next((d for d in items or [] if d.is_self), None)
+        if me is None:
+            return None
+        if ip in me.ips:
+            return True
+        return next((d.online for d in items if ip in d.ips), None) if me.online else None
+
+    def sweep(self) -> None:
+        """온라인인 것을 본 접속이 OFFLINE_SEC 동안 이어서 오프라인이면 끝냄."""
+        t = self._now()
+        for s in self.keeper.entered():
+            on = self._online(s.ip)
+            if on:
+                s.online = True
+            if on is not False or not s.online:
+                s.off_since = 0.0
+            elif not s.off_since:
+                s.off_since = t
+            elif t - s.off_since >= OFFLINE_SEC and self.keeper.end(s.sid, "offline"):
+                self.audit.add("접속 끝", device=s.device_name, ip=s.ip, detail="기기가 오프라인이 됨")
+
+    def start(self) -> None:
+        def loop() -> None:
+            while not self._stop.wait(SWEEP_SEC):
+                try:
+                    self.sweep()
+                except Exception:  # noqa: BLE001 — 한 번 실패해도 계속 봄
+                    log.exception("중계 접속의 온라인 상태를 보지 못했습니다")
+        threading.Thread(target=loop, name="stream-online", daemon=True).start()
+
+    def close(self) -> None:
+        self._stop.set()
+
+    def _ended(self, ticket: str, ip: str) -> str:
+        """끝난 접속의 쿠키가 다시 왔을 때 보여 줄 말. 지운 쿠키가 또 오면 누가 베껴 둔 것일 수 있어 적어 둠."""
+        g = self.keeper.grave(ticket)
+        if g is None:
+            return ""
+        at, why = g
+        if why in ("logout", "moved") and self._now() - at > LATE_SEC and g not in self._late:
+            self._late.add(g)
+            self.audit.add("끝난 쿠키", ok=False, ip=ip, detail="나가기로 지운 접속의 쿠키가 다시 옴" if why == "logout"
+                           else "다른 기기에서 온 뒤 끝낸 접속의 쿠키가 다시 옴")
+        return ENDED.get(why, "")
 
     # -- 상태 --------------------------------------------------------------------
     def _step(self, s: Session) -> str:
@@ -144,7 +211,7 @@ class Gate:
         s, d = self._enter(ticket, ip)
         if not d.ok and d.reason not in ("tailscale_down", "blocked") and self.alarm.note("odd"):
             self.ring(f"확인되지 않는 접속이 10분 안에 {AL.ODD_MAX}번")
-        return self._view(s, d, ticket)
+        return self._view(s, d, ticket, self._ended(ticket, ip) if d.ok and s.sid != ticket else "")
 
     def ok(self, ticket: str, ip: str) -> bool:
         """이미 들어와 있는 접속인지. 세션을 새로 만들지 않고, 유휴 시간도 되돌리지 않음."""
@@ -242,5 +309,6 @@ class Gate:
                                   allowed=self.allowed)
 
     def logout(self, ticket: str, ip: str) -> None:
-        if self.keeper.has(ticket):
-            self.keeper.logout(self.keeper.session(ticket, ip))
+        """그 접속만 끝냄: 서버에서 지우고, 묘비를 남기고, 브라우저의 쿠키도 지우게 함(hub)."""
+        if self.keeper.has(ticket) and self.keeper.session(ticket, ip).sid == ticket and self.keeper.end(ticket, "logout"):
+            self.audit.add("나가기", ip=ip)
