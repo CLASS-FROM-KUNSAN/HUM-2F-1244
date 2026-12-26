@@ -29,6 +29,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import netssl
 from ..logging_setup import get as get_logger
 
 log = get_logger("stream.ts_install")
@@ -109,14 +110,14 @@ def _which(name: str) -> str | None:
 def _fetch_json(url: str, timeout: int) -> dict:
     import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "syncnote"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정한 https 주소
+    with netssl.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정한 https 주소
         return json.loads(r.read().decode("utf-8"))
 
 
 def _fetch_text(url: str, timeout: int) -> str:
     import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "syncnote"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+    with netssl.urlopen(req, timeout=timeout) as r:  # noqa: S310
         return r.read().decode("utf-8", "replace")
 
 
@@ -124,7 +125,7 @@ def _download(url: str, dest: Path, timeout: int) -> bool:
     import urllib.request
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "syncnote"})
-        with urllib.request.urlopen(req, timeout=timeout) as r, Path(dest).open("wb") as f:  # noqa: S310
+        with netssl.urlopen(req, timeout=timeout) as r, Path(dest).open("wb") as f:  # noqa: S310
             shutil.copyfileobj(r, f, 1 << 20)
     except Exception as exc:  # noqa: BLE001 — 망 차단·지연: 다음 수단으로
         log.warning("내려받지 못했습니다(%s): %s", url, exc)

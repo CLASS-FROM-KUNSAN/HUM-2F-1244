@@ -26,7 +26,7 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from . import git_fetch
+from . import git_fetch, netssl
 
 API_LATEST = "https://api.github.com/repos/cli/cli/releases/latest"
 WINGET_ARGS = ["install", "--id", "GitHub.cli", "-e", "--silent",
@@ -47,7 +47,7 @@ def _api_json(url: str = API_LATEST, timeout: float = 60) -> dict:
         raise OSError(f"허용 밖 주소: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": git_fetch.USER_AGENT,
                                                "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정 https 주소
+    with netssl.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 고정 https 주소
         return json.loads(r.read().decode("utf-8"))
 
 

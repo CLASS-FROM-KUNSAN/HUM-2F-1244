@@ -40,6 +40,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import netssl
 from .logging_setup import get as get_logger
 from .sox_fetch import download as _sox_download
 
@@ -70,7 +71,7 @@ class _VbRedirect(urllib.request.HTTPRedirectHandler):
 
 def _vbaudio_open(url: str, timeout: float = 60):
     _vbaudio_check(url)
-    fetch = urllib.request.build_opener(_VbRedirect).open
+    fetch = netssl.build_opener(_VbRedirect).open
     return fetch(urllib.request.Request(url, headers={"User-Agent": "syncnote-setup (VB-CABLE installer)"}),
                  timeout=timeout)
 
@@ -463,7 +464,7 @@ def _plain_download(url: str, dest: Path, *, timeout: float = 90) -> Path:
         raise OSError(f"https 가 아닙니다: {url}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "syncnote-setup (VB-CABLE pin)"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp, dest.open("wb") as fh:  # noqa: S310 (https 강제)
+    with netssl.urlopen(req, timeout=timeout) as resp, dest.open("wb") as fh:  # noqa: S310 (https 강제)
         shutil.copyfileobj(resp, fh)
     return dest
 

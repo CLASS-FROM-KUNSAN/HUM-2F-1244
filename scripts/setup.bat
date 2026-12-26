@@ -73,6 +73,10 @@ if errorlevel 1 (
     pause & exit /b 1
 )
 call "%~dp0_say.bat" done
+REM Microsoft VC++ 2015-2022 runtime: transcription (ctranslate2/onnxruntime) needs
+REM MSVCP140*.dll, which Windows 10 does not ship (e.g. a fresh 1607 LTSB). Official
+REM Microsoft installer, signer checked, quiet; no-op when present. Never stops setup.
+"%PY%" -m syncnote.vcredist
 
 echo.
 call "%~dp0_say.bat" setup_3

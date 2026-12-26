@@ -160,6 +160,13 @@ LTSB 에는 winget·스토어가 없어서, 그 자리마다 호환 경로를 �
 | ffmpeg · Tailscale | winget 등 | 직접 내려받기(이미 있음) |
 | 오류 창 | — | 프로그램 시작 시 Windows 시스템 오류 대화상자(DLL 진입점 없음 등)를 끔 — 누를 사람 없는 창에 멈추지 않고 Python 오류로 받아 폴백 |
 
-참고: Qt 6(PySide6)는 공식 1809+ 이지만 쓰는 Windows 기능은 1607 부터 있다는 보고가 있음 — 14393 이 경계선.
+| VC++ 런타임 | (보통 다른 프로그램이 깔아 둠) | `syncnote.vcredist` — 전사(ctranslate2·onnxruntime)가 쓰는 MSVCP140*.dll 이 Windows 10 기본에는 없음. setup·doctor 가 공식 Microsoft 재배포 패키지를 서명 확인 후 조용히 설치(녹화 중이면 미룸) |
+| 시간표 편집 | Qt 6 화면 | **1703(15063) 전 빌드는 Qt 6 화면이 못 뜸** → 글자 편집기(`timetable/text_editor.py`): 표 보기 → 백업 → 메모장 → 같은 검증. Alfred 관리 창은 명령 안내 |
+| VeraCrypt | 1.26.31(저장소 조각) | 1809(17763) 전 빌드는 **1.26.15**(이 빌드를 지원하는 마지막 판, 해시·IDRIX 서명 고정) |
+| HTTPS 내려받기 | — | `syncnote.netssl`: Windows 인증서 체계(truststore — 빠진 루트 자동 갱신·학교 프록시 인증서) → 실패 시 certifi |
+
+**정정(2026-12-26)**: 앞서 "Qt 6 가 쓰는 Windows 기능은 1607 부터라 14393 이 경계선"이라고 적었으나 틀렸습니다.
+PySide6 의 `qwindows.dll` 이 `SetProcessDpiAwarenessContext`(1703+)를 **정적으로** 가져다 써서 1607 에서는
+Qt 화면이 뜨지 않습니다(다중 에이전트 검토에서 pefile 로 확인). 그래서 위 글자 편집기를 둡니다.
 Tailscale 은 "Windows 10 이상"(새 화면만 1903+, 우리는 명령줄 사용). 강의실 14393 실기 검증 전.
 
