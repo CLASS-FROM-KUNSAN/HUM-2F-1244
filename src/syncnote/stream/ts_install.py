@@ -254,11 +254,57 @@ def extract_7z(archive: Path, password: str, member: str, dest_dir: Path) -> Pat
     return out if out.is_file() else None
 
 
+_ARCH_TOKENS = ("amd64", "arm64", "x86", "386", "arm")
+_LOCK_TAG = b"syncnote/vendor-lock/v1|"
+_LOCK_ROUNDS = 200_000
+
+
+def normalize_name_rule(name: str) -> str:
+    """파일 이름 규칙을 정규화: 'Tailscale_Setup-1.106.6-AMD64.MSI' -> 'tailscale|setup|1.106.6|amd64|msi'.
+
+    소문자·구분자(_→-) 통일 뒤 (낱말들, 버전, 기기 종류, 확장자) 로 나눕니다. 없는 칸은 '-'."""
+    import re
+
+    base = Path(str(name).strip().lower()).name.replace("_", "-")
+    stem, _, ext = base.rpartition(".")
+    toks = [t for t in stem.split("-") if t]
+    ver = next((t for t in toks if re.fullmatch(r"\d+(?:\.\d+)+", t)), "-")
+    arch = next((t for t in toks if t in _ARCH_TOKENS), "-")
+    words = [t for t in toks if t not in (ver, arch)]
+    return "|".join([*words, ver, arch, ext or "-"])
+
+
+def archive_password(name: str, sha: str) -> str:
+    """저장소 내장 7z 의 암호 — 설치기 해시와 파일 이름 규칙을 함께 정규화해 만든 값.
+
+    해시만으로는 열리지 않습니다(사용자 결정: 단순 해시 암호 금지). PBKDF2-HMAC-SHA512(해시,
+    프로그램 고유 태그 + 정규화한 이름 규칙, 20만 회) → base64url 86자. 이 프로그램은 같은 계산으로
+    엽니다. 가리기이지 비밀은 아닙니다 — 규칙이 이 코드에 있으므로 코드를 읽는 사람은 만들 수 있습니다.
+    """
+    import base64
+    import hashlib
+
+    raw = hashlib.pbkdf2_hmac("sha512", sha.strip().lower().encode("ascii"),
+                              _LOCK_TAG + normalize_name_rule(name).encode("utf-8"), _LOCK_ROUNDS)
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _embedded_order(sums: dict[str, str], arch: str) -> list[tuple[str, str]]:
+    """내장 설치기 시도 순서: 이 기기 종류의 MSI(오프라인으로 설치됨) → exe(설치 중 MSI 를 받음).
+    다른 기기 종류의 MSI 는 뺍니다(arm64 PC 에 amd64 MSI 를 돌리지 않음)."""
+    def arch_of(name: str) -> str:
+        return normalize_name_rule(name).split("|")[-2]
+
+    items = [(n, s) for n, s in sums.items()
+             if not (n.lower().endswith(".msi") and arch_of(n) not in ("-", arch))]
+    return sorted(items, key=lambda kv: (not kv[0].lower().endswith(".msi"), kv[0]))
+
+
 def embedded_payload(d: Path, name: str, sha: str, work: Path) -> Path | None:
     """저장소 내장 설치기를 work 에 꺼내 경로를 돌려줍니다. 해시가 SHA256SUMS 와 다르면 None.
 
-    저장소에는 실행 파일을 그대로 두지 않고, 설치기 해시(SHA256SUMS 의 값)를 암호로 잠근 7z 를
-    조각(<이름>.7z.001..)으로 둡니다 — 이 프로그램이 해시를 알아 스스로 엽니다. 7z 분할 조각은
+    저장소에는 설치기를 그대로 두지 않고, archive_password(해시 + 파일 이름 규칙)로 잠근 7z 를
+    조각(<이름>.7z.001..)으로 둡니다 — 이 프로그램이 같은 규칙으로 암호를 만들어 스스로 엽니다. 7z 분할 조각은
     아카이브를 그대로 자른 것이라 순서대로 이으면 원래 .7z 가 됩니다. (예전 방식: 설치기 통째·조각도 읽음)
     """
     work = Path(work)
@@ -272,10 +318,10 @@ def embedded_payload(d: Path, name: str, sha: str, work: Path) -> Path | None:
             return None
         a = work / f"{Path(name).stem}.7z"
         a.write_bytes(arc)
-        out = extract_7z(a, sha, name, work / "unpacked")
+        out = extract_7z(a, archive_password(name, sha), name, work / "unpacked")
         a.unlink(missing_ok=True)
         if out is None:
-            log.error("내장 설치기 %s 를 열지 못했습니다(암호 = 설치기 해시가 맞지 않거나 손상)", name)
+            log.error("내장 설치기 %s 를 열지 못했습니다(잠금 규칙이 맞지 않거나 손상)", name)
             return None
     if _sha256_file(out) != sha:
         log.error("내장 설치기 %s 의 해시가 SHA256SUMS 와 다릅니다 — 실행하지 않습니다", name)
@@ -450,7 +496,7 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
         # 4) 저장소 내장 — 마지막 수단
         sums = vendor_dir() / "SHA256SUMS"
         if sums.is_file():
-            for name, sha in read_sums(sums).items():
+            for name, sha in _embedded_order(read_sums(sums), arch):
                 if Path(name).suffix.lower() not in exts:
                     continue
                 dest = embedded_payload(vendor_dir(), name, sha, work)
@@ -468,12 +514,45 @@ def install_tailscale(*, system: str | None = None, arch: str | None = None,
     return res
 
 
+def pack_vendor(src: Path, out_dir: Path | None = None, volume: str = "16m") -> list[Path]:
+    """설치기 하나를 저장소 내장 형식으로 잠급니다(개발 PC 에서 7-Zip 으로 한 번).
+
+    <out_dir>/<이름>.7z.001.. 을 만들고 SHA256SUMS 에 해시를 넣습니다(같은 이름 줄은 바꿈).
+    LZMA2·AES-256·헤더 암호화·`-mf=off`(BCJ2 필터면 py7zr 가 못 열어 7-Zip 없는 PC 에서 실패)."""
+    src = Path(src)
+    out_dir = Path(out_dir or vendor_dir())
+    exe = _find_7z()
+    if exe is None:
+        raise RuntimeError("7-Zip(7z.exe)이 필요합니다 — 잠그는 것은 개발 PC 에서만 합니다")
+    sha = _sha256_file(src)
+    for old in out_dir.glob(f"{src.stem}.7z.[0-9][0-9][0-9]"):
+        old.unlink()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([exe, "a", "-t7z", "-m0=LZMA2", "-mx=3", "-mf=off", "-mhe=on",
+                        f"-p{archive_password(src.name, sha)}", f"-v{volume}",
+                        str(out_dir / f"{src.stem}.7z"), str(src)],
+                       capture_output=True, timeout=1800, cwd=str(src.parent))
+    if r.returncode != 0:
+        raise RuntimeError(f"7-Zip 실패(종료 {r.returncode})")
+    sums_path = out_dir / "SHA256SUMS"
+    sums = read_sums(sums_path) if sums_path.is_file() else {}
+    sums[src.name] = sha
+    sums_path.write_text("".join(f"{v}  {k}\n" for k, v in sorted(sums.items())), encoding="utf-8")
+    return sorted(out_dir.glob(f"{src.stem}.7z.[0-9][0-9][0-9]"))
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m syncnote.stream.ts_install",
                                  description="Tailscale 이 없으면 복구 설치(있으면 아무것도 안 함)")
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--pack", metavar="FILE", help="(개발용) 설치기를 vendor/tailscale/ 내장 형식으로 잠금")
+    ap.add_argument("--volume", default="16m", help="--pack 조각 크기(기본 16m)")
     args = ap.parse_args(argv)
+    if args.pack:
+        parts = pack_vendor(Path(args.pack), volume=args.volume)
+        print(f"잠금: {Path(args.pack).name} -> {len(parts)}조각 ({parts[0].name} ..)")
+        return 0
     r = install_tailscale(timeout=args.timeout)
     print(f"Tailscale: {r.summary()}" + (f"  {r.exe}" if r.exe else ""))
     for a in r.attempts:

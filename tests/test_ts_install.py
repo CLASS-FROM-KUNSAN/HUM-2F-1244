@@ -135,25 +135,75 @@ def test_offline_uses_embedded_installer_last(tmp_path, monkeypatch, parts):
     assert "/quiet" in w.ran[-1]
 
 
-def _vendor_7z(tmp_path, *, password=None, volume=97):
-    """저장소 방식: 설치기를 해시를 암호로 7z(AES·헤더 암호화)로 잠그고 조각(.7z.001..)으로."""
+def _vendor_7z(tmp_path, *, password=None, volume=97,
+               names=("tailscale-setup-1.104.2.exe",)):
+    """저장소 방식: 설치기마다 (해시+파일 이름 규칙) 비밀번호로 7z(AES·헤더 암호화)로 잠그고 조각으로."""
     py7zr = pytest.importorskip("py7zr")
-    name = "tailscale-setup-1.104.2.exe"
-    data = b"MZ-embedded-installer" * 40
-    sha = hashlib.sha256(data).hexdigest()
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / name).write_bytes(data)
-    arc = tmp_path / "whole.7z"
-    with py7zr.SevenZipFile(arc, "w", password=password or sha, header_encryption=True) as z:
-        z.write(src / name, name)
     d = tmp_path / "vendor"
     d.mkdir()
-    blob = arc.read_bytes()
-    for i in range(0, len(blob), volume):
-        (d / f"tailscale-setup-1.104.2.7z.{i // volume + 1:03d}").write_bytes(blob[i:i + volume])
-    (d / "SHA256SUMS").write_text(f"{sha}  {name}\n", encoding="utf-8")
+    sums = []
+    for name in names:
+        data = name.encode() * 40
+        sha = hashlib.sha256(data).hexdigest()
+        src = tmp_path / "src" / name
+        src.parent.mkdir(exist_ok=True)
+        src.write_bytes(data)
+        arc = tmp_path / f"{name}.whole.7z"
+        pw = password(name, sha) if callable(password) else (password or ti.archive_password(name, sha))
+        with py7zr.SevenZipFile(arc, "w", password=pw, header_encryption=True) as z:
+            z.write(src, name)
+        blob = arc.read_bytes()
+        for i in range(0, len(blob), volume):
+            (d / f"{Path(name).stem}.7z.{i // volume + 1:03d}").write_bytes(blob[i:i + volume])
+        sums.append(f"{sha}  {name}")
+    (d / "SHA256SUMS").write_text("".join(f"{x}\n" for x in sums), encoding="utf-8")
     return d
+
+
+def test_archive_password_is_not_the_plain_hash_and_follows_file_rules():
+    sha = "ab" * 32
+    pw = ti.archive_password("tailscale-setup-1.106.6-amd64.msi", sha)
+    assert pw != sha and sha not in pw and len(pw) >= 40
+    assert pw == ti.archive_password("Tailscale_Setup-1.106.6-AMD64.MSI", sha.upper())   # 정규화
+    assert pw != ti.archive_password("tailscale-setup-1.106.6-arm64.msi", sha)          # 규칙이 들어감
+    assert pw != ti.archive_password("tailscale-setup-1.106.6-amd64.msi", "cd" * 32)    # 해시가 들어감
+    assert ti.normalize_name_rule("tailscale-setup-1.106.6-amd64.msi") == "tailscale|setup|1.106.6|amd64|msi"
+    assert ti.normalize_name_rule("tailscale-setup-1.104.2.exe") == "tailscale|setup|1.104.2|-|exe"
+
+
+def test_7z_locked_with_the_plain_hash_is_refused(tmp_path, monkeypatch):
+    d = _vendor_7z(tmp_path, password=lambda name, sha: sha)      # 예전 방식(해시 그대로)
+    monkeypatch.setattr(ti, "vendor_dir", lambda: d)
+    monkeypatch.setattr(ti, "_find_7z", lambda: None)
+    w = World(tmp_path, works=[".exe"], net=False)
+    assert not ti.install_tailscale(system="Windows", arch="amd64", **w.kw()).ok and w.ran == []
+
+
+MSIS = ("tailscale-setup-1.104.2.exe", "tailscale-setup-1.106.6-amd64.msi")
+
+
+def test_embedded_msi_for_this_device_is_used_offline_first(tmp_path, monkeypatch):
+    d = _vendor_7z(tmp_path, names=MSIS)
+    monkeypatch.setattr(ti, "vendor_dir", lambda: d)
+    w = World(tmp_path, works=["msiexec"], net=False)
+    r = ti.install_tailscale(system="Windows", arch="amd64", **w.kw())
+    assert r.ok and r.method == "embedded" and "tailscale-setup-1.106.6-amd64.msi" in w.ran[0]
+
+
+def test_embedded_exe_when_msi_fails(tmp_path, monkeypatch):
+    d = _vendor_7z(tmp_path, names=MSIS)
+    monkeypatch.setattr(ti, "vendor_dir", lambda: d)
+    w = World(tmp_path, works=["tailscale-setup-1.104.2.exe"], net=False)
+    r = ti.install_tailscale(system="Windows", arch="amd64", **w.kw())
+    assert r.ok and "msiexec" in w.ran[0] and "1.104.2.exe" in w.ran[1]
+
+
+def test_embedded_msi_for_another_device_is_skipped(tmp_path, monkeypatch):
+    d = _vendor_7z(tmp_path, names=MSIS)
+    monkeypatch.setattr(ti, "vendor_dir", lambda: d)
+    w = World(tmp_path, works=["msiexec", ".exe"], net=False)
+    r = ti.install_tailscale(system="Windows", arch="arm64", **w.kw())
+    assert r.ok and not any("amd64.msi" in x for x in w.ran)    # arm64 PC 에 amd64 MSI 는 안 씀
 
 
 def test_embedded_locked_7z_parts_are_unlocked_with_the_hash(tmp_path, monkeypatch):
@@ -166,7 +216,7 @@ def test_embedded_locked_7z_parts_are_unlocked_with_the_hash(tmp_path, monkeypat
 
 
 def test_embedded_7z_locked_with_another_password_is_refused(tmp_path, monkeypatch):
-    d = _vendor_7z(tmp_path, password="not-the-hash")
+    d = _vendor_7z(tmp_path, password="not-the-rule")
     monkeypatch.setattr(ti, "vendor_dir", lambda: d)
     monkeypatch.setattr(ti, "_find_7z", lambda: None)        # PC 의 7-Zip 으로 우회하지 않음
     w = World(tmp_path, works=[".exe"], net=False)
@@ -229,7 +279,7 @@ def test_vendored_hash_matches_file(tmp_path, monkeypatch):
     sums = d / "SHA256SUMS"
     if not sums.exists():
         pytest.skip("내장 설치기 없음")
-    assert not list(d.glob("*.exe")), "실행 파일은 그대로 두지 않음 — 해시를 암호로 잠근 7z 조각만"
+    assert not list(d.glob("*.exe")) + list(d.glob("*.msi")), "설치기는 그대로 두지 않음 — 잠근 7z 조각만"
     pytest.importorskip("py7zr")
     # 강의실 PC 엔 7-Zip 이 없을 수 있음 — 이 프로그램(py7zr)만으로 열려야 함(BCJ2 필터 등은 못 엶)
     monkeypatch.setattr(ti, "_find_7z", lambda: None)
