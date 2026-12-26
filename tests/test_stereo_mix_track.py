@@ -147,6 +147,26 @@ def test_stream_uses_the_mix_instead_of_retrying_forever(monkeypatch, caplog):
     assert D.REALTEK_DRIVER_URL in caplog.text
 
 
+def test_stream_falls_back_to_system_sound_when_there_is_no_mic_and_no_mix(monkeypatch, caplog):
+    """실기: 기본 녹음 장치가 VB-CABLE 뿐이라 NoMicrophone 이 나고, 복구만 끝없이 반복했음."""
+    from syncnote.stream import live
+
+    loop = types.SimpleNamespace(name="스피커 루프백", isloopback=True)
+    monkeypatch.setattr(D, "resolve_mic_source", lambda _n="": (_ for _ in ()).throw(D.NoMicrophone("실제 마이크가 없습니다.")))
+    monkeypatch.setattr(D, "find_mix_source", lambda _n="": None)
+    monkeypatch.setattr(D, "resolve_system_source", lambda _n="", fallback=False: loop)
+    sess = live.Session.__new__(live.Session)
+    sess.settings = types.SimpleNamespace(codec="mp3", bitrate_kbps=64, samplerate=48000,
+                                          channels=2, capture="soundcard", source="mic",
+                                          server="builtin")
+    monkeypatch.setattr("syncnote.stream.capture.resolve_capture", lambda _c: "soundcard")
+    monkeypatch.setattr("syncnote.recorder.ffmpeg_util.find_ffmpeg", lambda: "ffmpeg")
+    with caplog.at_level("WARNING", logger="syncnote"):
+        assert sess._encoder_cmd("")[1] is loop
+        assert sess._encoder_cmd("")[1] is loop
+    assert caplog.text.count("시스템 소리") == 1                    # 안내는 한 번만
+
+
 # --- 합치기: 마이크와 겹쳐서 ---------------------------------------------------
 
 need_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg 가 없습니다")
