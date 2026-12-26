@@ -139,7 +139,7 @@ ACTION_BUTTONS = ("login_btn", "verify_btn", "secret_btn", "cloud_btn",
 REQUIRED_WIDGETS = (
     "pill", "sessionBar", "sess_state", "sess_lbl", "info_lbl", "miss_banner",
     "copy_cb", "profile_edit", "wait_spin", "acc_edit", "dev_edit", "min_spin", "dry_cb",
-    "log", "stop_btn", "clear_btn", "copy_btn",
+    "log", "stop_btn", "clear_btn", "copy_btn", "theme_box",
     *ACTION_BUTTONS,
     *(f"step{n}" for n in STEPS), *(f"step{n}_badge" for n in STEPS),
 )
@@ -174,12 +174,13 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
     """(QApplication, 창). 배치·문구·색은 admin_window.ui, 여기서는 동작과 상태만."""
     import time
 
-    from PySide6.QtCore import QDir, QEvent, QFile, QIODevice, QObject, QProcess, QSize, Qt
+    from PySide6.QtCore import QEvent, QFile, QIODevice, QObject, QProcess, QSize, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtUiTools import QUiLoader
     from PySide6.QtWidgets import (
         QApplication,
         QCheckBox,
+        QComboBox,
         QFrame,
         QLabel,
         QLineEdit,
@@ -191,12 +192,14 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
         QWidget,
     )
 
+    from .. import qt_theme
     from ..qt_screen import ScreenKeeper
 
     PREFERRED_SIZE = QSize(*PREFERRED_SIZE_WH)
     ac, session_path, repo, cfg_display, data_dir = _load_config(config_path)
     env = child_env()
     app = QApplication.instance() or QApplication(sys.argv)
+    qt_theme.apply(app)
 
     class Elider(QObject):
         """긴 글자(경로 등)를 라벨 폭에 맞춰 …로 줄임 — 창 최소 폭을 그 길이로 강요하지 않게. 전체는 툴팁."""
@@ -220,7 +223,6 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             return False
 
     def load_ui() -> QWidget:
-        QDir.setSearchPaths("alfred", [str(ICON_DIR)])   # QSS 의 url(alfred:check.svg)
         ui_file = QFile(str(UI_FILE))
         if not ui_file.open(QIODevice.OpenModeFlag.ReadOnly):
             raise FileNotFoundError(UI_FILE)
@@ -254,7 +256,10 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
             self.failed: int | None = None    # 마지막으로 실패한 단계
             self.done: set[int] = set()       # 이 창에서 끝난 단계(1은 세션 파일로 판단)
 
-            ui = load_ui()
+            ui = self.ui = load_ui()
+            self.dark_qss = ui.styleSheet()   # .ui 에는 다크 값. 라이트면 바꿔 넣음
+            self._paint()
+            qt_theme.changed.connect(self._paint)
             self.setCentralWidget(ui)
             self.setMinimumSize(ui.minimumSize())
             # 크기·위치는 고정하지 않음: 작업 가능 영역(화면 − 작업 표시줄)에 맞춰 줄이고 그 안에 둠(ScreenKeeper)
@@ -285,6 +290,9 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
                 b: QPushButton = f(QPushButton, name)
                 b.clicked.connect(slot)
                 self.actions_[name] = b
+            theme: QComboBox = f(QComboBox, "theme_box")
+            theme.setCurrentIndex(list(qt_theme.MODES).index(qt_theme.mode()))
+            theme.activated.connect(lambda i: qt_theme.set_mode(list(qt_theme.MODES)[i]))
             self.stop_btn.clicked.connect(self.on_stop)
             f(QPushButton, "clear_btn").clicked.connect(self.log.clear)
             f(QPushButton, "copy_btn").clicked.connect(self._copy_log)
@@ -308,6 +316,9 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
 
             self._sync_dry(self.dry_cb.isChecked())
             self._refresh()
+
+        def _paint(self) -> None:
+            self.ui.setStyleSheet(qt_theme.recolor(self.dark_qss))
 
         # -- 상태/로그 ----------------------------------------------------
         def append(self, text: str) -> None:

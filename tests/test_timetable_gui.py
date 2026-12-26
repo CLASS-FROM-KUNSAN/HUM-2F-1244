@@ -788,7 +788,7 @@ def _block(win, name, day):
 
 
 def _red(block):
-    return block.pen().color().name().lower() == "#c0392b"
+    return block.pen().color() == gui.qt_theme.color("bad-line")
 
 
 def _with_overlap(win, extra):

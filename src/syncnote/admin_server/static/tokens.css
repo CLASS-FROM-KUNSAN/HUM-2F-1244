@@ -1,11 +1,11 @@
 /* 아이보리·호두색(Warm Gallery Wall #fff8ed #eadccb #cbb49d #8a6e5a #2f2a26). 다크의 바탕은 색을 뺀 차콜, 따뜻함은 글자와 버튼에만. 붉은색은 오류·삭제에만.
    디자인 값은 여기에만 적습니다. 위는 다크(기본), 아래는 라이트에서 바뀌는 색만. 어느 쪽인지는 theme.js 가 html[data-theme] 로 정함. ui.css 는 이 이름만 씁니다(tests/test_admin_design.py 가 확인).
-   색은 alfred/admin_window.ui 와 같은 값입니다. 뜻과 쓰임은 docs/DESIGN.md. */
+   다크 색을 바꾸면 alfred/admin_window.ui · qt_base.qss · recovery_window.py 도 같이(시험이 확인). 뜻과 쓰임은 docs/DESIGN.md. */
 :root{
   color-scheme:dark;
   /* 바탕 */
   --bg:#181817; --surface:#222220; --raised:#31302d; --inset:#111110;
-  --line:#393835; --line-strong:#85817a;            /* 입력·버튼 테두리는 대비 3:1 이 필요해 Qt 보다 밝음 */
+  --line:#393835; --line-strong:#85817a;            /* 입력·버튼 테두리는 대비 3:1 이 필요 */
   --text:#f3ece1; --text-2:#bdb6ab; --text-off:#8d8880; --on-fill:#ffffff; --on-primary:#1d1a17; --shade:#111110;
   /* 뜻이 있는 색: 바탕 · 선 · 글자 · 채움 · 채움(올렸을 때) */
   --info-bg:#2b2822; --info-line:#c9a878; --info-text:#e6cba3; --info-fill:#dcbf95; --info-fill-2:#c9a878;

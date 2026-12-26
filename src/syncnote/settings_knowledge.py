@@ -437,19 +437,20 @@ def S_esc(s: str) -> str:
 def _pre(lines: list[str], start: int) -> str:
     w = len(str(start + len(lines)))
     body = "\n".join(f"{start + i:>{w}} │ {S_esc(ln)}" for i, ln in enumerate(lines))
-    return ("<pre style='margin:2px 0 6px 0; padding:4px; background:#F3F4F6; color:#111827;"
+    return ("<pre style='margin:2px 0 6px 0; padding:4px; background:var(--inset); color:var(--text);"
             f" white-space:pre-wrap'>{body}</pre>")
 
 
 def _ref(r: CodeRef, with_comments: bool = True) -> str:
     out = f"<div><code>{S_esc(r.path)}:{r.line}</code> &nbsp; <code>{S_esc(r.code)}</code></div>"
     if with_comments and r.comments:
-        out += ("<pre style='margin:0 0 4px 16px; color:#4B5563; white-space:pre-wrap'>"
+        out += ("<pre style='margin:0 0 4px 16px; color:var(--text-2); white-space:pre-wrap'>"
                 + S_esc("\n".join(r.comments)) + "</pre>")
     return out
 
 
 def html(rep: Report, *, max_uses: int = 3) -> str:
+    """색은 var(--이름) 으로 적음 — 창이 qt_theme.fill() 로 지금 색을 넣음."""
     k = rep.know
     parts = ["<div style='font-weight:bold'>⚠ 설정값이 어긋나 보여요 — 아래는 제 추측입니다</div>"]
 
@@ -458,7 +459,7 @@ def html(rep: Report, *, max_uses: int = 3) -> str:
         for o in rep.originals:
             parts.append(f"<div>{S_esc(o.name)} {o.start}번째 줄부터</div>" + _pre(o.lines, o.start))
     else:
-        parts.append("<div style='color:#6B7280'>(이 설정이 적힌 줄을 찾지 못했어요)</div>")
+        parts.append("<div style='color:var(--text-2)'>(이 설정이 적힌 줄을 찾지 못했어요)</div>")
 
     parts.append("<div style='margin-top:6px'><b>② 제가 알고 있는 설정</b> (근거 코드와 주석)</div>")
     if not k.known:
@@ -471,15 +472,15 @@ def html(rep: Report, *, max_uses: int = 3) -> str:
         if k.default_ref:
             parts.append(_ref(k.default_ref))
         else:
-            parts.append("<div style='color:#6B7280'>(코드 파일을 찾지 못해 줄 번호는 없습니다)</div>")
+            parts.append("<div style='color:var(--text-2)'>(코드 파일을 찾지 못해 줄 번호는 없습니다)</div>")
     for r in k.checks[:max_uses]:
         parts.append("<div>검사: </div>" + _ref(r, with_comments=False))
     if k.uses:
         parts.append("<div>쓰는 곳:</div>" + "".join(_ref(r, False) for r in k.uses[:max_uses])
-                     + (f"<div style='color:#6B7280'>… 외 {len(k.uses) - max_uses}곳</div>"
+                     + (f"<div style='color:var(--text-2)'>… 외 {len(k.uses) - max_uses}곳</div>"
                         if len(k.uses) > max_uses else ""))
     elif k.known:
-        parts.append("<div style='color:#6B7280'>쓰는 곳: 점 표기로 읽는 줄은 못 찾았어요"
+        parts.append("<div style='color:var(--text-2)'>쓰는 곳: 점 표기로 읽는 줄은 못 찾았어요"
                      "(섹션째 읽는 코드가 있을 수 있음).</div>")
 
     parts.append("<div style='margin-top:6px'><b>③ 그래서 이런 것이 바뀐 것 같아요</b> (추측)</div>")

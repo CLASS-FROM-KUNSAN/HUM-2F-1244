@@ -42,6 +42,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QBrush,
     QColor,
     QFont,
@@ -94,7 +95,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import settings_schema
+from .. import qt_theme, settings_schema
 from ..eclass import catalog as eclass_catalog
 from ..recorder import schedule as sched
 from . import model as M
@@ -150,7 +151,7 @@ class CourseBlock(QGraphicsRectItem):
         bg = QColor(course.color)
         bg.setAlpha(225)
         self.setBrush(QBrush(bg))
-        self.setPen(QPen(QColor("#C0392B"), 2.5) if warn else QPen(bg.darker(130), 1))
+        self.setPen(QPen(qt_theme.color("bad-line"), 2.5) if warn else QPen(bg.darker(130), 1))
         tip = f"{course.name}\n{course.days_text}  {course.time_text}"
         if course.room:
             tip += f"\n{course.room}"
@@ -285,6 +286,7 @@ class Theme:
         pal = app.palette() if app is not None else QPalette()
         bg = pal.color(QPalette.ColorRole.Base)
         text = pal.color(QPalette.ColorRole.Text)
+        hi = pal.color(QPalette.ColorRole.Highlight)
         dark = bg.lightness() < 128
         return cls(
             bg=bg, text=text,
@@ -293,8 +295,7 @@ class Theme:
             half=_mix(text, bg, 0.90 if dark else 0.94),
             weekend=_mix(text, bg, 0.96 if dark else 0.98),
             # 강조색(오늘 요일)은 다크 배경에서 어두우면 안 보여 밝게 올립니다.
-            accent=(pal.color(QPalette.ColorRole.Highlight).lighter(160) if dark
-                    else pal.color(QPalette.ColorRole.Highlight)),
+            accent=(hi.lighter(160) if dark and hi.lightness() < 150 else hi),
             dark=dark,
         )
 
@@ -443,10 +444,11 @@ class TimetableScene(QGraphicsScene):
             day = self.day_at(pos.x())
             m = snap(self.minute_at(pos.y()))
             self._creating = (day, m)
+            soft = QColor(self.theme.accent)
+            soft.setAlpha(60)
             self._rubber = self.addRect(
                 QRectF(self.x_of(day) + 2, self.y_of(m), DAY_W - 4, 1),
-                QPen(QColor("#4A90D9"), 1, Qt.PenStyle.DashLine),
-                QBrush(QColor(74, 144, 217, 60)))
+                QPen(self.theme.accent, 1, Qt.PenStyle.DashLine), QBrush(soft))
             self._rubber.setZValue(30)
             event.accept()
             return
@@ -559,9 +561,8 @@ class CourseEditor:
             b.setAutoExclusive(True)
             b.setFixedSize(30, 30)
             b.setToolTip(hex_)
-            b.setStyleSheet(f"QToolButton {{ background: {hex_}; border-radius: 15px; "
-                            f"border: 2px solid white; }} QToolButton:checked {{ "
-                            f"border: 3px solid #222; }}")
+            b.setProperty("role", "swatch")
+            b.setStyleSheet(f"QToolButton {{ background:{hex_}; }}")     # 테두리는 qt_base.qss
             b.clicked.connect(lambda _=False, h=hex_: self._pick(h))
             grid.addWidget(b, i // 6, i % 6)
             self._swatches.append(b)
@@ -586,6 +587,7 @@ class CourseEditor:
             sig.connect(self._refresh)
         for cb in self.days:
             cb.toggled.connect(self._refresh)
+        qt_theme.mark(buttons.button(QDialogButtonBox.StandardButton.Ok), "role", "primary")
         buttons.accepted.connect(self._try_accept)
         buttons.rejected.connect(self.dlg.reject)
 
@@ -629,7 +631,7 @@ class CourseEditor:
             self._sugg = None
             self.suggestion.setText("과목 목록이 아직 없습니다. eClass 수집을 한 번 돌리면 "
                                     "과목코드를 고를 수 있습니다.")
-            self.suggestion.setStyleSheet("color: #6B7280;")
+            qt_theme.mark(self.suggestion, "tone", "dim")
             self.apply_btn.setEnabled(False)
             return
         s = eclass_catalog.suggest(self.name.text(), self.catalog, self.course_id.text())
@@ -638,14 +640,14 @@ class CourseEditor:
         if s.entry is None:
             self.suggestion.setText("비슷한 eClass 과목이 없습니다." if self.name.text().strip()
                                     else "수업명을 적으면 eClass 과목을 찾아 드립니다.")
-            self.suggestion.setStyleSheet("color: #6B7280;")
+            qt_theme.mark(self.suggestion, "tone", "dim")
             self.apply_btn.setEnabled(False)
             return
         linked = bool(cid) and cid == s.entry.id and self.name.text().strip() == s.entry.name
         if linked:
             self.suggestion.setText(f"✔ 연결됨: {s.entry.name} [{s.entry.id}]")
             self.suggestion.setToolTip(s.entry.label)
-            self.suggestion.setStyleSheet("color: #15803D;")
+            qt_theme.mark(self.suggestion, "tone", "ok")
             self.apply_btn.setEnabled(False)
             return
         warn = " · ⚠ 비슷한 과목이 여럿" if s.ambiguous else ""
@@ -653,7 +655,7 @@ class CourseEditor:
         code = f" [{s.entry.id}]" if s.entry.id else ""
         self.suggestion.setText(f"{s.entry.name}{code} · 일치 {s.score:.0%}{warn}{no_id}")
         self.suggestion.setToolTip(s.entry.label)
-        self.suggestion.setStyleSheet("")
+        qt_theme.mark(self.suggestion, "tone", "")
         self.apply_btn.setEnabled(True)
 
     def apply_suggestion(self) -> None:
@@ -729,6 +731,7 @@ def ask_holiday(parent: QWidget, existing: M.Holiday | None = None) -> M.Holiday
     form.addRow("날짜", when)
     form.addRow("이름", name)
     bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
     bb.accepted.connect(dlg.accept)
     bb.rejected.connect(dlg.reject)
     form.addRow(bb)
@@ -776,6 +779,7 @@ def ask_holiday_paste(parent: QWidget) -> list[M.Holiday]:
 
     text.textChanged.connect(refresh)
     year.valueChanged.connect(refresh)
+    bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
     bb.accepted.connect(dlg.accept)
     bb.rejected.connect(dlg.reject)
     refresh()
@@ -841,6 +845,7 @@ class SaveSummary(QDialog):
         self.edit_btn.clicked.connect(
             lambda: win.edit_holiday(win._selected_holiday(self.htable)))
         self.del_btn = QPushButton("삭제")
+        self.del_btn.setProperty("role", "danger")
         self.del_btn.clicked.connect(lambda: win.delete_holiday_days(
             {win._holiday_at(self.htable, i.row())
              for i in self.htable.selectionModel().selectedRows()}))
@@ -852,6 +857,7 @@ class SaveSummary(QDialog):
         bottom = QHBoxLayout()
         bottom.addStretch(1)
         self.save_btn = QPushButton("저장")
+        self.save_btn.setProperty("role", "primary")
         self.save_btn.clicked.connect(lambda: win.save(show_summary=False))
         close = QPushButton("닫기")
         close.clicked.connect(self.close)
@@ -990,6 +996,7 @@ class LinkDialog(QDialog):
         lay.addWidget(self.table, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                               | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setProperty("role", "primary")
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -1123,8 +1130,7 @@ class TimetableWindow(QMainWindow):
     def _build_banner(self) -> QWidget:
         self.banner = QWidget()
         self.banner.setObjectName("diskBanner")
-        self.banner.setStyleSheet("#diskBanner { background: #FFF4CE; } "
-                                  "#diskBanner QLabel { color: #5C4400; }")
+        self.banner.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         lay = QHBoxLayout(self.banner)
         lay.setContentsMargins(10, 6, 10, 6)
         self.banner_label = QLabel()
@@ -1208,6 +1214,7 @@ class TimetableWindow(QMainWindow):
         over = box.addButton("내 것으로 덮어쓰기", QMessageBox.ButtonRole.DestructiveRole)
         reload = box.addButton("디스크 내용 다시 읽기", QMessageBox.ButtonRole.ResetRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)   # Enter 와 강조색이 덮어쓰기에 가지 않게
         box.exec()
         if box.clickedButton() is over:
             return True
@@ -1225,7 +1232,7 @@ class TimetableWindow(QMainWindow):
         lay = QVBoxLayout(w)
         hint = QLabel("빈 칸 드래그 = 추가 · 블록 끌기 = 이동(Shift: 그 요일만) · "
                       "아래 가장자리 = 길이 · 더블클릭 = 수정 · 우클릭 = 메뉴")
-        hint.setStyleSheet("color: #6B7280;")
+        hint.setProperty("tone", "dim")
         # 줄바꿈은 '영역이 모자랄 때만' 일어납니다. 처음 여는 폭은 이 문구가
         # 한 줄로 들어가게 잡고(_preferred_size), 영역보다 넓을 때만 접힙니다.
         # 줄바꿈을 끄면 최소 폭이 950px 로 묶여 작은 화면을 넘습니다.
@@ -1259,6 +1266,8 @@ class TimetableWindow(QMainWindow):
                          ("삭제", lambda: self._selected() is not None
                           and self.delete_course(self._selected()))):
             b = QPushButton(text)
+            if text == "삭제":
+                b.setProperty("role", "danger")
             b.clicked.connect(fn)
             row.addWidget(b)
         row.addStretch(1)
@@ -1295,6 +1304,8 @@ class TimetableWindow(QMainWindow):
                          ("수정", lambda: self.edit_holiday(self._selected_holiday(self.htable))),
                          ("삭제", self.delete_holidays), ("지난 날짜 지우기", self.drop_past_holidays)):
             b = QPushButton(text)
+            if text == "삭제":
+                b.setProperty("role", "danger")
             b.clicked.connect(fn)
             row.addWidget(b)
         row.addStretch(1)
@@ -1339,6 +1350,13 @@ class TimetableWindow(QMainWindow):
         v = self.menuBar().addMenu("보기(&V)")
         wk = act(v, "주말(토·일) 표시", self._toggle_weekend)
         wk.setCheckable(True)
+        look = v.addMenu("화면 모드")
+        group = QActionGroup(self)
+        for key, label in qt_theme.MODES.items():
+            a = act(look, label, lambda _=False, k=key: qt_theme.set_mode(k))
+            a.setCheckable(True)
+            a.setChecked(key == qt_theme.mode())
+            group.addAction(a)
 
     # -- 모델 <-> 화면 ---------------------------------------------------
     def _set_model(self, tt: M.Timetable) -> None:
@@ -1372,7 +1390,7 @@ class TimetableWindow(QMainWindow):
             dt = QTableWidgetItem(f"{h.day.isoformat()} ({M.DAY_KR[h.day.weekday()]})")
             dt.setData(Qt.ItemDataRole.UserRole, h.day.isoformat())
             if h.day < date.today():
-                dt.setForeground(QBrush(QColor("#9CA3AF")))
+                dt.setForeground(QBrush(qt_theme.color("text-2")))
             self.htable.setItem(r, 0, dt)
             self.htable.setItem(r, 1, QTableWidgetItem(h.name))
         self._update_status()
@@ -1939,29 +1957,9 @@ def _install_korean(app: QApplication) -> None:
         app._syncnote_tr = tr   # 수명 유지
 
 
-# 관리 서버 화면의 라이트와 같은 색(admin_server/static/tokens.css — 시험이 확인)
-WARM = {"Window": "#fff8ed", "Base": "#fffdf9", "AlternateBase": "#f1e6d8", "Button": "#f1e6d8", "ToolTipBase": "#fffdf9",
-        "WindowText": "#2f2a26", "Text": "#2f2a26", "ButtonText": "#2f2a26", "ToolTipText": "#2f2a26",
-        "Highlight": "#7a5c45", "HighlightedText": "#ffffff"}
-
-
-def warm(app) -> None:
-    """밝은 모드에서 바탕을 아이보리로. 어두운 모드와 고대비 모드는 Windows 설정 그대로."""
-    pal = app.palette()
-    bg, fg = pal.color(QPalette.ColorRole.Window), pal.color(QPalette.ColorRole.WindowText)
-    if bg.lightness() < 200 or (bg.name() == "#ffffff" and fg.name() == "#000000" and pal.color(QPalette.ColorRole.Button).name() == "#ffffff"):
-        return
-    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
-        for role, color in WARM.items():
-            pal.setColor(group, getattr(QPalette.ColorRole, role), QColor(color))
-    for role in ("Window", "Base", "Button"):
-        pal.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor(WARM[role]))
-    app.setPalette(pal)
-
-
 def run(config_path: Path, argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(argv or sys.argv[:1])
-    warm(app)
+    qt_theme.apply(app)
     _install_korean(app)
     win = TimetableWindow(config_path)
     win.show()

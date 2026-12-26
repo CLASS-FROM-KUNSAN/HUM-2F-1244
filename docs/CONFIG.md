@@ -266,7 +266,8 @@ name = "성탄절"
   녹화에는 `name/day/start/end/language` 만 쓰입니다(`course_id` 는 과목 판정에도 쓰임).
 - 수업 추가/수정 창은 `src/syncnote/timetable/course_dialog.ui` 입니다.
   `pyside6-designer` 로 열어 드래그 앤 드롭으로 배치를 바꿀 수 있습니다
-  (위젯 이름만 그대로 두면 됩니다).
+  (위젯 이름만 그대로 두면 됩니다). 색과 모양은 `src/syncnote/qt_base.qss`, 라이트·다크는 편집기의
+  **보기 → 화면 모드** 입니다([DESIGN.md](DESIGN.md)).
 
 ---
 
