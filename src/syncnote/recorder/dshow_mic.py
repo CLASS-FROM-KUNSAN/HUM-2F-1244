@@ -6,7 +6,8 @@ Device)' 의 공유 모드 형식이 IEEE_FLOAT·포장 없음(cbSize 0)이라 s
 DirectShow 로는 엽니다. 그런데 ffmpeg 도 실패할 수 있습니다(장치를 다른 앱이 독점, ffmpeg
 없음·고장, 드라이버가 DirectShow 에 안 보임). 그래서 한 방법에 기대지 않고 사슬로 엽니다.
 
-    마이크:      soundcard → ffmpeg → SoX → arecord(리눅스)   (backend = "dshow" 면 ffmpeg 먼저)
+    마이크:      soundcard → 다시 꽂은 같은 마이크(soundcard, Windows) → ffmpeg → SoX → arecord(리눅스)
+                (backend = "dshow" 면 ffmpeg 먼저)
     시스템 소리:  soundcard(WASAPI 루프백)만 — 다른 도구는 Windows 루프백을 못 받음
 
 정규화 롤백 — 녹음 중 지금 방법이 끊기면(장치 뽑힘·프로세스 종료):
@@ -25,6 +26,7 @@ DirectShow·SoX·arecord 는 모두 ffmpeg/sox/arecord 프로세스의 표준출
 from __future__ import annotations
 
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -99,8 +101,24 @@ def dshow_audio_devices(ffmpeg: str) -> tuple[str, ...]:
     return tuple(names)
 
 
+_INSTANCE_NO = re.compile(r"(^|\()\s*\d+\s*-\s+")
+
+
+def base_name(name: str) -> str:
+    """장치 이름에서 Windows 가 붙이는 순번('2- ')과 공백 차이를 뺀 비교용 이름(소문자).
+
+    일련번호가 없는 USB 장치(싸구려 USB 마이크 대부분)는 **다른 포트에 꽂으면 새 장치**로
+    잡히고, 같은 이름이 이미 있으면 '마이크 (2- USB PnP Sound Device)' 처럼 번호가 붙습니다.
+    원래 이름 '마이크(USB PnP Sound Device)' 와는 서로를 품지도 않아 이름으로 다시 찾지 못했음.
+    """
+    s = _INSTANCE_NO.sub(r"\1", str(name or "").strip().lower())
+    s = re.sub(r"\s*\(\s*", " (", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def match_name(want: str, names: tuple[str, ...] | list[str]) -> str | None:
-    """soundcard 이름과 같은 장치. 같은 이름이 먼저, 없으면 한쪽이 다른 쪽을 품는 것.
+    """soundcard 이름과 같은 장치. 같은 이름이 먼저, 없으면 순번('2- ')만 다른 것, 그다음
+    한쪽이 다른 쪽을 품는 것.
 
     이름이 비어 있으면 아무것도 고르지 않습니다 — 빈 글자는 모든 이름에 '포함' 되어
     엉뚱한(첫 번째) 장치를 열게 됩니다.
@@ -113,10 +131,54 @@ def match_name(want: str, names: tuple[str, ...] | list[str]) -> str | None:
     for n in names:
         if n.lower() == low:
             return n
+    base = base_name(want)
+    for n in names:
+        if n and base_name(n) == base:
+            return n
     for n in names:
         if n and (n.lower() in low or low in n.lower()):
             return n
     return None
+
+
+def _soundcard_mics() -> list:
+    import soundcard  # type: ignore
+
+    return list(soundcard.all_microphones(include_loopback=False))
+
+
+class SameMicAgain:
+    """'포트를 바꿔 꽂은 같은 마이크' 를 열 때마다 다시 찾아 엽니다(soundcard).
+
+    원래 장치 객체는 Windows 장치 ID 에 묶여 있어, 다른 포트에 꽂아 새 ID 가 되면 영영
+    못 엽니다. 이 방법은 **열 때마다** 지금 있는 마이크 중 순번만 다른 같은 이름(base_name)을
+    찾습니다 — 원래 ID 는 빼고(그건 사슬의 첫 방법이 맡음). 녹음 중 끊겨도, 다음 조각을
+    시작할 때도 같은 사슬을 타므로 둘 다 이어집니다.
+    """
+
+    isloopback = False
+    label = "soundcard(다시 꽂은 같은 마이크)"
+
+    def __init__(self, source, *, finder: Callable[[], list] = _soundcard_mics) -> None:
+        self.source = source
+        self.name = str(getattr(source, "name", "") or "")
+        self.orig_id = str(getattr(source, "id", "") or "")
+        self._finder = finder
+        self.found = None                  # 마지막으로 연 장치(세션이 다음 조각부터 그대로 씀)
+
+    def __repr__(self) -> str:
+        return f"<SameMicAgain {self.name}>"
+
+    def recorder(self, samplerate: int = 48000, channels=None, blocksize=None):
+        want = base_name(self.name)
+        for mic in self._finder():
+            if str(getattr(mic, "id", "") or "") == self.orig_id:
+                continue
+            if getattr(mic, "isloopback", False) or base_name(getattr(mic, "name", "")) != want:
+                continue
+            self.found = mic
+            return mic.recorder(samplerate=samplerate, channels=channels, blocksize=blocksize)
+        raise RuntimeError(f"다시 꽂은 '{self.name}' 이 보이지 않음")
 
 
 # ---------------------------------------------------------------------------
@@ -524,8 +586,17 @@ class ResilientRecorder:
         self._close()
 
 
+def _same_mic_again(source, platform: str = sys.platform) -> SameMicAgain | None:
+    """soundcard 마이크면(루프백·도구 아님, 이름 있음, Windows) '다시 꽂은 같은 마이크' 방법."""
+    if platform != "win32" or getattr(source, "isloopback", False):
+        return None
+    if isinstance(source, (PipeMic, SameMicAgain)) or not str(getattr(source, "name", "") or ""):
+        return None
+    return SameMicAgain(source)
+
+
 def _candidates(source, *, prefer_dshow: bool, alt: Callable | None,
-                chain: Callable | None) -> list[_Candidate]:
+                chain: Callable | None, again: Callable | None = None) -> list[_Candidate]:
     sc = _Candidate("soundcard", source)
     if chain is not None:
         rest = list(chain(source))
@@ -534,9 +605,17 @@ def _candidates(source, *, prefer_dshow: bool, alt: Callable | None,
         rest = [a] if a is not None else []
     else:
         rest = alternatives(source)
+        if again is None:
+            again = _same_mic_again
     rest_c = [_Candidate(getattr(r, "label", "ffmpeg DirectShow"), r) for r in rest]
-    if prefer_dshow and rest_c and getattr(rest_c[0].dev, "tool", "") == "ffmpeg":
-        return [rest_c[0], sc, *rest_c[1:]]
+    # 원래 장치 바로 다음: 포트를 바꿔 꽂아 새 장치가 된 같은 마이크(soundcard 로, ffmpeg 보다 먼저)
+    a2 = again(source) if again is not None else None
+    if a2 is not None:
+        rest_c.insert(0, _Candidate(a2.label, a2))
+    if prefer_dshow:
+        ff = next((c for c in rest_c if getattr(c.dev, "tool", "") == "ffmpeg"), None)
+        if ff is not None:
+            return [ff, sc, *[c for c in rest_c if c is not ff]]
     return [sc, *rest_c]
 
 
@@ -545,6 +624,7 @@ def open_recording(source, *, samplerate: int, channels, blocksize=None,
                    prefer_dshow: bool = False,
                    on_fallback: Callable | None = None,
                    alt: Callable | None = None, chain: Callable | None = None,
+                   again: Callable | None = None,
                    resilient: bool = False, **kw) -> Iterator:
     """source 로 녹음을 엽니다. 안 되면 사슬의 다음 방법으로.
 
@@ -553,7 +633,12 @@ def open_recording(source, *, samplerate: int, channels, blocksize=None,
     resilient=True(녹음): 위에 더해 녹음 중 끊기면 다음 방법으로 바꾸고 끊긴 시간을 무음으로 채움.
     prefer_dshow(recording.audio.backend = "dshow"): ffmpeg 를 맨 앞에.
     """
-    cands = _candidates(source, prefer_dshow=prefer_dshow, alt=alt, chain=chain)
+    # '다시 꽂은 같은 마이크' 는 녹음에서만. 장치 시험(probe)에서 쓰면 같은 모델 USB 마이크가
+    # 둘 꽂힌 PC 에서 다른 쪽을 재고 이 장치 이름으로 보고하게 됩니다.
+    if again is None and not resilient:
+        def again(_s):
+            return None
+    cands = _candidates(source, prefer_dshow=prefer_dshow, alt=alt, chain=chain, again=again)
 
     def switched(dev, why):
         if on_fallback:

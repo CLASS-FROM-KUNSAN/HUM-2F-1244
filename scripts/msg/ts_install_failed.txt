@@ -1,0 +1,2 @@
+Tailscale 을 설치하지 못했습니다 — 하던 작업은 그대로 계속합니다.
+  다음에 스크립트를 실행하면 다시 시도합니다. 직접 설치: https://tailscale.com/download

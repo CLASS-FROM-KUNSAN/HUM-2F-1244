@@ -258,16 +258,35 @@ def mic_name_present(name: str) -> bool:
         mics = _sc().all_microphones(include_loopback=False)
     except Exception:  # noqa: BLE001 — 열거 자체 실패(soundcard/드라이버 문제)
         return False
+    return _find_by_name(name, mics) is not None
+
+
+def _find_by_name(name: str, mics):
+    """이름(부분 일치)에 맞는 장치. 없으면 Windows 순번('2- ')을 뺀 이름으로 한 번 더.
+
+    다른 USB 포트에 꽂은 같은 마이크는 '마이크 (2- USB PnP Sound Device)' 가 되어, 설정에
+    전체 이름 '마이크(USB PnP Sound Device)' 를 적은 PC 에서 부분 일치로는 못 찾았습니다.
+    """
+    from .dshow_mic import base_name
+
+    mics = list(mics)
     needle = str(name).strip().lower()
-    return any(needle in str(getattr(m, "name", "") or "").lower() for m in mics)
+    for mic in mics:
+        if needle in str(getattr(mic, "name", "") or "").lower():
+            return mic
+    base = base_name(name)
+    for mic in mics:
+        if base and base in base_name(getattr(mic, "name", "")):
+            return mic
+    return None
 
 
 def resolve_mic_source(name: str = ""):
     sc = _sc()
     if name:
-        for mic in sc.all_microphones(include_loopback=False):
-            if name.lower() in mic.name.lower():
-                return mic
+        mic = _find_by_name(name, sc.all_microphones(include_loopback=False))
+        if mic is not None:
+            return mic
         raise ValueError(
             f"마이크를 찾지 못했습니다: {name!r}\n"
             "python -m syncnote devices 로 정확한 이름을 확인하세요."

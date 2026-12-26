@@ -6,6 +6,8 @@ call "%~dp0_common.bat"
 REM VeraCrypt install step for scripts a person runs (no-op once installed).
 REM Not with --json: the timetable editor parses that output.
 if /i not "%~1"=="--json" call "%~dp0_vault_step.bat"
+REM Tailscale recovery install (no-op once installed; live streaming needs it).
+if /i not "%~1"=="--json" call "%~dp0_ts_step.bat"
 "%PY%" -m syncnote doctor %*
 REM Then register missing Task Scheduler tasks (UAC if access is denied).
 REM Not with --json: the timetable editor parses that output (it registers

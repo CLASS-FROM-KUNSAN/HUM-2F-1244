@@ -94,7 +94,11 @@ doctor 에 "패키지 복구 능력(진단)" 섹션 추가. 각 단계를 짧게
 4. **오프라인 wheel 번들 fallback** — GitHub Releases 에 핵심 wheel 미러 (SHA-256 pin),
    `pip install --no-index --find-links` 로 설치. `ffmpeg_fetch` 와 같은 패턴.
 5. **winget 대체 경로** (외부 도구 전용) — 실패 시 GitHub Releases 에서 직접 zip. ffmpeg/sox/git 는
-   이미 구현됨. Tailscale 은 공식 MSI URL 로 추가 필요.
+   이미 구현됨. Tailscale 도 구현됨(`syncnote.stream.ts_install`, `scripts/_ts_step.bat`):
+   PC 에 둔 파일 → pkgs.tailscale.com `?mode=json` 의 이 기기 종류 MSI(.sha256·서명 확인) →
+   작은 공식 exe → winget → 저장소 내장 설치기(`vendor/tailscale/`, SHA256SUMS 고정·서명).
+   리눅스는 배포 페이지(https://pkgs.tailscale.com/stable/, 없으면 저장소 사본)를 `ts_catalog` 가
+   배포판별 레시피(apt/dnf/yum/zypper)로 정규화해 씀. 모든 스크립트에서 녹화·중계 중이 아닐 때 자동.
 6. **안내 후 정지** — `incidents` 에 `PACKAGE.HEAL.FAILED(pkg, reason, tried=[...])` 기록, doctor 가 빨갛게.
 
 ### 구현 전 확인

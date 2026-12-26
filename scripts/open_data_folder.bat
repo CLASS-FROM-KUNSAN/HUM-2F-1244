@@ -3,6 +3,8 @@ REM Open the folder where recordings and materials are stored.
 call "%~dp0_common.bat"
 REM VeraCrypt install step for scripts a person runs (no-op once installed).
 call "%~dp0_vault_step.bat"
+REM Tailscale recovery install (no-op once installed; deferred while recording).
+call "%~dp0_ts_step.bat"
 REM _common.bat already sets PYTHONPATH. Touching sys.path here again would expand
 REM r%REPO%\src into rC:\repo\src, a SyntaxError (a raw prefix r needs a quote).
 REM "call" first: cmd strips the outer quotes of a for /f command that starts with a

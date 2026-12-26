@@ -121,23 +121,13 @@ echo.
 call "%~dp0_say.bat" setup_5
 set "TS_EXE="
 where tailscale >nul 2>&1 && set "TS_EXE=tailscale"
-if not defined TS_EXE if exist "%ProgramFiles%\Tailscale\tailscale.exe" set "TS_EXE=%ProgramFiles%\Tailscale\tailscale.exe"
+if not defined TS_EXE if exist "%ProgramFiles%\Tailscale	ailscale.exe" set "TS_EXE=%ProgramFiles%\Tailscale	ailscale.exe"
 if defined TS_EXE (
     call "%~dp0_say.bat" already_installed
 ) else (
-    where winget >nul 2>&1
-    if errorlevel 1 (
-        call "%~dp0_say.bat" setup_ts_no_winget
-    ) else (
-        call "%~dp0_say.bat" setup_ts_winget
-        REM --force: break through orphaned winget registry (folder gone but 'installed' recorded).
-        winget install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements --force
-        if errorlevel 1 (
-            call "%~dp0_say.bat" setup_ts_failed
-        ) else (
-            call "%~dp0_say.bat" done
-        )
-    )
+    REM Recovery install: file on this PC -> official MSI for this device type ->
+    REM small official exe -> winget -> installer embedded in the repo (_ts_step.bat).
+    call "%~dp0_ts_step.bat"
 )
 
 echo.

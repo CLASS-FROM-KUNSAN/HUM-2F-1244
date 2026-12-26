@@ -11,5 +11,7 @@ echo.
 REM VeraCrypt install step AFTER the session ends: never delays the start
 REM or overlaps a live capture (stream-only has no lock file to gate on).
 call "%~dp0_vault_step.bat"
+REM Tailscale recovery install (no-op once installed; deferred while recording).
+call "%~dp0_ts_step.bat"
 echo.
 pause
