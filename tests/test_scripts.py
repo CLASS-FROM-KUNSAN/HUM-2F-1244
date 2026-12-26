@@ -114,6 +114,8 @@ def test_manual_upload_passes_a_root_so_same_names_survive():
 def test_every_bat_sets_up_the_common_environment(path: Path):
     if path.name == "_common.bat":
         pytest.skip("공통 파일 자신")
+    if path.name == "_os_check.bat":
+        pytest.skip("일부러 _common.bat 보다 먼저 — 오래된 Windows 에서 Python 설치를 시도하기 전에 멈춤")
     text = path.read_text(encoding="utf-8")
     assert "_common.bat" in text, f"{path.name}: _common.bat 을 부르지 않습니다"
 

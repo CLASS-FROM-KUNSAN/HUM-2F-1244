@@ -1,0 +1,3 @@
+[!] 이 PC 의 Windows 는 Windows 10 보다 오래된 버전입니다 — Sync Note 는 지원하지 않습니다.
+    필요한 것들(Python 3.10 이상, Playwright·Chromium, Tailscale, faster-whisper, PySide6)이
+    모두 Windows 10 이상에서만 돕니다. Windows 10/11 PC 에서 설치하세요.

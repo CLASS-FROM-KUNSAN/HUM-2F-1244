@@ -159,6 +159,29 @@ def _doctor(args, rep: dict) -> int:
         section("Python").append({"mark": "!", "name": "Python", "detail": "3.10 이상을 권장합니다"})
         ok = False
 
+    # Windows 판·빌드 — 오래된 PC(10 미만)가 섞였는지 보고에서 바로 보이게
+    try:
+        from . import inventory
+        wv = inventory.windows_version()
+    except Exception:  # noqa: BLE001
+        wv = None
+    if wv is not None:
+        print(f"  Windows         : {wv.line()}")
+        info("Windows", wv.line())
+        if not wv.supported:
+            print("    ! Windows 10 이상이 필요합니다(Python 3.10·Playwright·Tailscale·faster-whisper·PySide6).")
+            section("Windows").append({"mark": "!", "name": "Windows",
+                                       "detail": "Windows 10 이상이 필요합니다 — 이 PC 는 지원하지 않습니다"})
+            ok = False
+        if not getattr(args, "json", False):
+            try:                                   # 이슈에 붙일 인벤토리가 없거나 하루 지났으면 뒤에서 모음
+                latest = inventory.load_latest()
+                stale = latest is None or time.time() - float(latest.get("collected_at", 0)) > inventory.STALE_SEC
+                if stale and inventory.spawn_collector():
+                    print("  인벤토리        : 뒤에서 모으는 중(이슈에 붙일 시스템·장치·프로그램·저장공간)")
+            except Exception:  # noqa: BLE001
+                pass
+
     # 설정
     try:
         cfg, layout = _load(args)
