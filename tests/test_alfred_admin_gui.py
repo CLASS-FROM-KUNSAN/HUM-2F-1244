@@ -230,3 +230,40 @@ def test_stop_button_kills_a_real_running_job(window):
     assert w.proc is None, "중지 뒤에도 작업이 끝나지 않음"
     assert w.cards[4].property("state") == "failed" and w.pill.property("state") == "idle"
     assert "중지 요청" in w.log.toPlainText() and not w.stop_btn.isEnabled()
+
+
+# --- 작업 가능 영역(화면 − 작업 표시줄)에 창 맞추기 — 시간표 편집기와 같은 ScreenKeeper --------
+def test_window_is_kept_in_the_work_area_like_the_timetable_editor(window):
+    from syncnote.qt_screen import ScreenKeeper
+
+    w, _ = window
+    keeper = getattr(w, "_screen_keeper", None)
+    assert isinstance(keeper, ScreenKeeper)
+    want = keeper.want
+    assert (want.width(), want.height()) == a.PREFERRED_SIZE_WH
+    src = (a.UI_FILE.parent / "admin_gui.py").read_text(encoding="utf-8")
+    assert "self.resize(920, 820)" not in src                 # 고정 크기로 열지 않음
+
+
+def test_content_fits_small_laptop_screens(window):
+    w, _ = window
+    lay = w.centralWidget().layout().minimumSize()
+    # 1024×768·1366×768 노트북: 작업 표시줄·제목줄을 빼도 들어가야 함(예전엔 세션 경로 때문에 폭 1043)
+    assert lay.width() <= 1000 and lay.height() <= 690, lay.toTuple()
+    assert w.minimumSize().height() <= 690
+
+
+def test_long_session_path_is_elided_not_forcing_width(window):
+    w, sess = window
+    lbl = w.centralWidget().findChild(object, "sess_lbl")
+    lbl.resize(120, lbl.height())
+    lbl._elider.apply()
+    assert "…" in lbl.text() and str(sess) in lbl.toolTip()
+
+
+def test_timetable_editor_still_exports_the_same_names():
+    pytest.importorskip("PySide6")
+    from syncnote import qt_screen
+    from syncnote.timetable import gui
+
+    assert gui.ScreenKeeper is qt_screen.ScreenKeeper and gui.fit_rect is qt_screen.fit_rect
