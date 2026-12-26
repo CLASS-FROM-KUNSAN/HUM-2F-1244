@@ -1,1 +1,0 @@
-    [!] 설치하지 못했습니다. https://tailscale.com/download 에서 직접 설치하세요.

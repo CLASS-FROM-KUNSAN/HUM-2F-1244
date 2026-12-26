@@ -72,9 +72,9 @@ def find_exe(configured: str = "") -> str:
         if p.exists():
             return str(p)
     raise TailscaleError(
-        "tailscale 명령을 찾지 못했습니다. scripts\\setup.bat 을 다시 실행하면 설치합니다\n"
-        "  (winget install Tailscale.Tailscale). 또는 https://tailscale.com/download 에서\n"
-        "  설치하거나 [stream.tailscale] exe 에 전체 경로를 적으세요."
+        "tailscale 명령을 찾지 못했습니다. scripts\\install_tailscale.bat 을 실행하면 복구 설치합니다\n"
+        "  (이 PC 에 둔 파일 → 공식 배포 → winget → 저장소 내장 설치기 순서). 또는\n"
+        "  https://tailscale.com/download 에서 설치하거나 [stream.tailscale] exe 에 전체 경로를 적으세요."
     )
 
 

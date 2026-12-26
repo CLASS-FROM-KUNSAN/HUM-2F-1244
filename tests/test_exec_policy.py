@@ -100,7 +100,8 @@ def test_every_bat_runs_the_policy_step():
     common = (SCRIPTS / "_common.bat").read_text(encoding="ascii")
     assert "exec_policy.ps1" in common and "-ExecutionPolicy Bypass" in common
     assert 'set "PSModulePath="' in common
-    helpers = {"_common.bat", "_find_python.bat", "_no_python.bat", "_say.bat", "_vault_step.bat"}
+    helpers = {"_common.bat", "_find_python.bat", "_no_python.bat", "_say.bat", "_vault_step.bat",
+               "_ts_step.bat"}
     for bat in SCRIPTS.glob("*.bat"):
         if bat.name in helpers:
             continue
