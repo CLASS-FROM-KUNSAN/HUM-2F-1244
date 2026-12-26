@@ -205,6 +205,23 @@ def _doctor(args, rep: dict) -> int:
             except Exception:  # noqa: BLE001
                 pass
 
+    # VC++ 런타임 — 전사(ctranslate2·onnxruntime)가 MSVCP140*.dll 을 씀. Windows 10 기본에는 없음.
+    if os.name == "nt":
+        try:
+            from . import vcredist
+            gone = vcredist.missing()
+        except Exception:  # noqa: BLE001
+            gone = None
+        if gone:
+            print(f"  VC++ 런타임     : 없음({', '.join(gone)}) — 전사가 안 됩니다. doctor.bat·setup.bat 이 설치합니다.")
+            info("VC++ 런타임", "없음")
+            section("VC++ 런타임").append({"mark": "!", "name": "VC++ 2015-2022 런타임",
+                                          "detail": "없음 — 전사가 안 됨(python -m syncnote.vcredist 로 설치)"})
+            ok = False
+        elif gone == []:
+            print("  VC++ 런타임     : 있음")
+            info("VC++ 런타임", "있음")
+
     # 설정
     try:
         cfg, layout = _load(args)
@@ -1438,6 +1455,12 @@ def cmd_timetable_edit(args) -> int:
     틀려 있어도 시간표는 고칠 수 있어야 합니다."""
     path = (Path(args.config).expanduser().resolve() if args.config
             else config_module.default_config_path())
+    # Qt 6 화면이 못 뜨는 오래된 Windows 10(1703 전)에서는 글자 편집기로(막지 않음)
+    from .timetable import text_editor
+    usable, why = text_editor.qt_usable()
+    if not usable:
+        print(why)
+        return text_editor.run(path)
     try:
         from .timetable import gui
     except ImportError as exc:

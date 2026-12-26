@@ -23,6 +23,8 @@ if /i not "%~1"=="--json" (
     REM via UAC). Idempotent - does nothing once 'CABLE Output' exists. Not with
     REM --json: the timetable editor parses doctor output.
     "%PY%" -m syncnote.vbcable_fetch
+    REM VC++ runtime for transcription (installs the official Microsoft package if missing).
+    "%PY%" -m syncnote.vcredist
 )
 echo.
 pause

@@ -36,6 +36,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import netssl
 from .durable import durable_write, durable_write_text
 from .logging_setup import get as get_logger
 
@@ -216,6 +217,32 @@ MSI_SIGNER = "IDRIX"            # Authenticode 서명자(인증서 주체)에 �
 # 핀한 SHA-256(VeraCrypt_Setup_x64_1.26.31.msi). 실측으로 공식 GitHub 다운로드·사용자 업로드가
 # 동일함을 확인. 버전(MSI_VERSION)을 올리면 이 값도 함께 바꿉니다. 빈 문자열이면 해시 검사 생략.
 MSI_SHA256 = "6b0dbcc1d6910ec9f045689dd29172b4ae825b5fdcdae1a2d5f1e5b692782265"
+
+# 1.26.18 부터 VeraCrypt 최소 사양이 Windows 10 1809(17763) — 그 전 빌드(1607 LTSB 14393 등)는
+# 1.26.18 직전 판인 1.26.15 로(1.26.16·17 은 없음, 릴리스 노트 확인 2026-12-26). 해시·서명(IDRIX)은
+# 직접 받아 확인한 값. 사용자 결정: 오래된 Windows 10 도 막지 않음.
+LEGACY_MAX_BUILD = 17763
+LEGACY_MSI_VERSION = "1.26.15"
+LEGACY_MSI_URL = (f"https://github.com/veracrypt/VeraCrypt/releases/download/"
+                  f"VeraCrypt_{LEGACY_MSI_VERSION}/VeraCrypt_Setup_x64_{LEGACY_MSI_VERSION}.msi")
+LEGACY_MSI_SHA256 = "b04253864adad522669ad69e94e55945a0736a8c4aeb6742357228120d342cf7"
+
+
+def legacy_windows() -> bool:
+    """VeraCrypt 1.26.18+ 를 못 쓰는 Windows(10 의 1809 전 빌드, 또는 그보다 오래됨)인가."""
+    try:
+        from .inventory import windows_version
+        v = windows_version()
+    except Exception:  # noqa: BLE001
+        return False
+    return v is not None and v.build > 0 and (v.major < 10 or v.build < LEGACY_MAX_BUILD)
+
+
+def _verify_legacy_msi(path: Path, signer: str) -> bool:
+    if _sha256(path).lower() != LEGACY_MSI_SHA256:
+        log.error("구판 MSI 해시가 핀한 값과 다릅니다 — 설치하지 않습니다: %s", path.name)
+        return False
+    return _signed_by(path, signer)
 _install_tried = False
 
 
@@ -224,7 +251,7 @@ def _download(url: str, dest: Path, timeout: int) -> bool:
 
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "syncnote"})
-        with urllib.request.urlopen(req, timeout=timeout) as r, dest.open("wb") as f:  # noqa: S310
+        with netssl.urlopen(req, timeout=timeout) as r, dest.open("wb") as f:  # noqa: S310
             shutil.copyfileobj(r, f)
     except Exception as exc:  # noqa: BLE001 — 네트워크 차단·지연 등: 설치 안 함
         log.error("VeraCrypt MSI 를 내려받지 못했습니다(%s): %s", url, exc)
@@ -395,7 +422,8 @@ def reassemble_parts(dest_dir: Path) -> Path | None:
 
 
 def install_veracrypt(*, timeout: int = 180, url: str | None = None, download=_download,
-                      verify=_verify_msi, run=_run_wizard) -> bool:
+                      verify=_verify_msi, run=_run_wizard, legacy: bool | None = None,
+                      verify_legacy=_verify_legacy_msi) -> bool:
     """VeraCrypt 를 설치합니다(doctor·setup 전용 — 녹화 경로에서는 부르지 않습니다).
 
     순서(사용자 결정 2026-12-12):
@@ -415,6 +443,8 @@ def install_veracrypt(*, timeout: int = 180, url: str | None = None, download=_d
     if _install_tried:                    # 1) 프로세스당 1회
         return False
     _install_tried = True
+    if legacy is None:
+        legacy = legacy_windows()
 
     local = local_msi()
     if local is not None:
@@ -427,18 +457,23 @@ def install_veracrypt(*, timeout: int = 180, url: str | None = None, download=_d
 
     work = Path(tempfile.mkdtemp(prefix="vc-"))
     try:
-        parts_msi = reassemble_parts(work)
+        # 저장소 조각은 최신판(1.26.18+ 계열) — 1809 전 Windows 에서는 쓰지 않고 구판을 받음
+        parts_msi = None if legacy else reassemble_parts(work)
         if parts_msi is not None:
             log.warning("VeraCrypt 가 없어 저장소 조각을 합쳐 설치합니다(서명 확인 후 설치 마법사 자동 진행): %s", parts_msi.name)
             if verify(parts_msi, MSI_SIGNER):
                 run(parts_msi, timeout)
             return find_tools() is not None
-        msi_url = url or os.environ.get("SYNCNOTE_VERACRYPT_MSI_URL") or MSI_URL
+        msi_url = url or os.environ.get("SYNCNOTE_VERACRYPT_MSI_URL") or (LEGACY_MSI_URL if legacy else MSI_URL)
+        if legacy:
+            log.warning("Windows 10 1809 전 빌드라 VeraCrypt %s(이 빌드를 지원하는 마지막 판)를 받습니다",
+                        LEGACY_MSI_VERSION)
         tmp = work / Path(msi_url).name.split("?")[0]
         log.warning("VeraCrypt 가 없어 공식 MSI 로 설치합니다(서명 확인 후 설치 마법사 자동 진행): %s", msi_url)
         if not download(msi_url, tmp, timeout):
             return False
-        if not verify(tmp, MSI_SIGNER):
+        check = verify_legacy if (legacy and msi_url == LEGACY_MSI_URL) else verify
+        if not check(tmp, MSI_SIGNER):
             return False
         run(tmp, timeout)
     finally:

@@ -30,6 +30,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import netssl
+
 SOX_VERSION = "14.4.2"
 SOX_URL = ("https://sourceforge.net/projects/sox/files/sox/14.4.2/"
            "sox-14.4.2-win32.zip/download")
@@ -133,7 +135,7 @@ def _check_host(url: str) -> None:
 
 def _open(url: str, timeout: float = 60):
     _check_host(url)
-    fetch = urllib.request.build_opener(_GuardRedirect).open   # 네트워크 열기(파일 open 이 아님)
+    fetch = netssl.build_opener(_GuardRedirect).open   # 네트워크 열기(파일 open 이 아님)
     return fetch(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout)
 
 

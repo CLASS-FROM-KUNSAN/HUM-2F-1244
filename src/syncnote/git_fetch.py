@@ -31,6 +31,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import netssl
+
 # 핀: git-for-windows v2.56.1.windows.2 의 MinGit 64비트 zip(설치 불필요).
 # 값은 GitHub 릴리스 자산의 digest(sha256)·size 를 그대로 옮긴 것(2026-12-01).
 GIT_VERSION = "2.56.1.2"
@@ -144,7 +146,7 @@ def _check_host(url: str) -> None:
 
 def _open(url: str, timeout: float = 120):
     _check_host(url)
-    fetch = urllib.request.build_opener(_GuardRedirect).open   # 네트워크 열기(파일 open 이 아님)
+    fetch = netssl.build_opener(_GuardRedirect).open   # 네트워크 열기(파일 open 이 아님)
     return fetch(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout)
 
 
