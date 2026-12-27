@@ -22,7 +22,7 @@
   <ol class="steps" aria-label="Alfred 운영 순서">
     <li class="step" id="s1" data-state="todo">
       <h2><button type="button" class="step-head" aria-expanded="false" aria-controls="b1"><span class="badge" aria-hidden="true">1</span><span class="step-name">로그인 · 세션 저장<span class="tag" data-tone="warn">승인 필요</span></span><span class="step-sum"></span></button></h2>
-      <div class="step-body acts" id="b1" hidden>
+      <div class="step-body acts" id="b1" hidden><br>
         <div class="stack"><p class="sub">서버 PC 화면에 Chrome이 열립니다. 그 PC 앞에 있을 때만 쓰세요.</p>
           <div class="inline"><div class="field"><label for="profile">Chrome 프로필</label><input id="profile" value="Default" autocomplete="off" spellcheck="false"></div><div class="field"><label for="wait">로그인 대기(초)</label><input id="wait" type="number" inputmode="numeric" min="10" max="600" value="45"></div><label class="check"><input type="checkbox" id="copy" checked>Chrome 안 닫고 복사</label></div>
           <p class="sub" id="why1" hidden></p></div>
@@ -30,21 +30,21 @@
       </div></li>
     <li class="step" id="s2" data-state="todo">
       <h2><button type="button" class="step-head" aria-expanded="false" aria-controls="b2"><span class="badge" aria-hidden="true">2</span><span class="step-name">세션 점검</span><span class="step-sum"></span></button></h2>
-      <div class="step-body acts" id="b2" hidden>
+      <div class="step-body acts" id="b2" hidden><br>
         <div class="stack"><p class="sub">저장된 세션이 설정한 계정·기기와 정확히 같은지 봅니다. 기대값은 서버 PC에서만 바꿀 수 있습니다.</p>
           <p class="sub" id="why2" hidden></p></div>
         <button type="button" class="btn" data-act="verify" aria-describedby="why2">세션 점검</button>
       </div></li>
     <li class="step" id="s3" data-state="todo">
       <h2><button type="button" class="step-head" aria-expanded="false" aria-controls="b3"><span class="badge" aria-hidden="true">3</span><span class="step-name">시크릿 업로드<span class="tag" data-tone="warn">승인 필요</span></span><span class="step-sum"></span></button></h2>
-      <div class="step-body acts" id="b3" hidden>
+      <div class="step-body acts" id="b3" hidden><br>
         <div class="stack"><p class="sub">점검을 통과한 세션을 GitHub에 올립니다. 값은 화면에 나오지 않습니다.</p>
           <p class="sub" id="why3" hidden></p></div>
         <button type="button" class="btn" data-act="secret" aria-describedby="why3">시크릿 업로드</button>
       </div></li>
     <li class="step" id="s4" data-state="todo">
       <h2><button type="button" class="step-head" aria-expanded="false" aria-controls="b4"><span class="badge" aria-hidden="true">4</span><span class="step-name">클라우드 녹화<span class="tag" data-tone="warn" id="cloud-tag">승인 필요</span></span><span class="step-sum"></span></button></h2>
-      <div class="step-body acts" id="b4" hidden>
+      <div class="step-body acts" id="b4" hidden><br>
         <div class="stack"><p class="sub"><span id="cloud-desc"></span></p>
           <div class="inline"><div class="field"><label for="minutes">녹화 길이(분)</label><input id="minutes" type="number" inputmode="numeric" min="1" max="350" value="2"></div><label class="check"><input type="checkbox" id="dry" checked>dry-run (업로드 안 함)</label></div>
           <p class="sub" id="why4" hidden></p></div>
