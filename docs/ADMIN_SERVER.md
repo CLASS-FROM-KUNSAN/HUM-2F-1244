@@ -294,6 +294,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\admin_web_task.ps1 -
 `POST /api/gate/totp {code}`(경보 중) · `POST /api/approve/totp {code}` · `POST /api/control/lock` · `POST /api/control {action: clear|block|unblock, ip, device, code}`
 · `GET /api/overview` · `GET /api/alfred?since=N` · `POST /api/alfred/run {action,opts}` · `POST /api/alfred/stop`
 · `GET·POST /api/timetable`(저장은 읽을 때 받은 `base` 를 같이 보냄, 그사이 바뀌었으면 409 `conflict`)
+· `POST /api/courses {name,course_id,list: ""|all|name|course_id}`(eClass 과목 목록과 판정, 읽기만. `eclass/catalog.py` 를 그대로 부름)
 · `POST /api/approve/request`(코드를 올림) · `POST /api/approve {code}` · `POST /api/approve/token {token}`(코드를 못 올렸을 때만) · `POST /api/sessions/revoke`. 자동 새로고침은 `&poll` 을 붙입니다.
 
 웹 쪽이 뚫렸다고 가정한 보강(정규화·연결표 확인·전역 상한·작업 하나 승인·잠금·`admin_web_guard.ps1`·remote-ops `admin.*`): [ADMIN_COMPROMISE.md](ADMIN_COMPROMISE.md)

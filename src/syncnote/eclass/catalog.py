@@ -16,6 +16,9 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -176,11 +179,67 @@ class Suggestion:
                 "score": self.score, "ambiguous": self.ambiguous}
 
 
+def _newest(entries: Iterable[Entry]) -> list[Entry]:
+    """최근 학기 먼저(2026-2 → 2026-1). 학기를 모르는 것은 뒤. 같은 학기 안에서는 받은 순서."""
+    return sorted(entries, key=lambda e: [int(n) for n in re.findall(r"\d+", e.term)], reverse=True)
+
+
+@dataclass(frozen=True)
+class Option:
+    """펼침 목록의 한 줄."""
+    entry: Entry
+    score: float | None = None      # 일치율. 적은 글과 견주지 않은 줄은 None
+
+    @property
+    def label(self) -> str:
+        return self.entry.label + (f" · 일치 {self.score:.0%}" if self.score is not None else "")
+
+
+def likeness(text: str, name: str) -> float:
+    """일치율 ∈ [0,1]. coursematch.ratio 그대로 쓰되, '짧은 글이 긴 이름에 들어 있음' 점수는 글자(음절)가 반 넘게
+    실제로 있을 때만 줌. 자모로만 보면 이름이 긴 과목은 무엇을 적어도 90% 가 나와 엉뚱하게 제안됐음."""
+    a, b = ("".join(ch for ch in unicodedata.normalize("NFKC", x).casefold() if ch.isalnum()) for x in (text, name))
+    if a and sum((Counter(a) & Counter(b)).values()) * 2 > len(a):
+        return coursematch.ratio(text, name)
+    return coursematch._dice(coursematch.normalize(text), coursematch.normalize(name))
+
+
+def rank(text: str, entries: Iterable[Entry]) -> list[Option]:
+    """적은 글(이름 또는 과목코드)과 가까운 차례. 일치율 → 글이 그대로 들어 있는 것 → 최근 학기."""
+    want = "".join(text.split()).casefold()
+
+    def one(e: Entry) -> tuple[float, bool]:
+        if want and want == e.id.casefold():
+            return 1.0, True
+        return likeness(text, e.name), want in "".join(e.name.split()).casefold()
+    scored = [(*one(e), e) for e in _newest(entries)]
+    scored.sort(key=lambda t: (-t[0], not t[1]))            # 안정 정렬이라 같은 점수는 최근 학기가 앞
+    return [Option(e, score) for score, _in, e in scored]
+
+
+def options(text: str, entries: Iterable[Entry], *, rest: bool = False) -> list[Option]:
+    """펼침 목록에 보일 과목. 글이 없으면 전부. rest 면 안 비슷한 것도 뒤에 붙임(목록 열기 버튼)."""
+    entries = list(entries)
+    if not text.strip():
+        return [Option(e) for e in _newest(entries)]
+    code = "".join(text.split()).casefold()
+    near, far = [], []
+    for o in rank(text, entries):
+        if o.score >= coursematch.DEFAULT_THRESHOLD:
+            near.append(o)
+        elif len(code) > 1 and code in o.entry.id.casefold():
+            near.append(Option(o.entry))
+        else:
+            far.append(Option(o.entry))
+    return near + (far if rest else [])
+
+
 def suggest(name: str, entries: list[Entry], course_id: str = "") -> Suggestion:
     """시간표 수업 이름(또는 과목코드)에 가장 가까운 eClass 과목.
 
     띄어쓰기·음절 순서 무관 퍼지 매칭(coursematch)을 그대로 씁니다.
-    임계값 미만이면 entry=None. 1·2위가 붙으면 ambiguous.
+    임계값 미만이면 entry=None. 1·2위가 붙으면 ambiguous. 같은 과목이 여러 학기에 있으면
+    최근 학기를 고르고, 지난 학기 것은 경쟁자로 치지 않습니다(같은 학기의 분반은 침).
     """
     if not entries:
         return Suggestion(None, 0.0)
@@ -190,7 +249,79 @@ def suggest(name: str, entries: list[Entry], course_id: str = "") -> Suggestion:
             return Suggestion(hit, 1.0)
     if not name.strip():
         return Suggestion(None, 0.0)
-    res = coursematch.select(entries, [name], id_of=lambda e: e.id or f"name:{e.name}",
-                             name_of=lambda e: e.name)
-    m = res.matches[0]
-    return Suggestion(m.course, m.score, m.ambiguous)
+    best, *others = rank(name, entries)
+    if best.score < coursematch.DEFAULT_THRESHOLD:
+        return Suggestion(None, best.score)
+    b = best.entry
+    rivals = [o.score for o in others if not (o.entry.name.strip() == b.name.strip() and o.entry.term != b.term)]
+    return Suggestion(b, best.score, bool(rivals) and best.score - rivals[0] < coursematch.DEFAULT_MARGIN)
+
+
+def filled(entry: Entry, course_id: str, entries: Iterable[Entry]) -> str:
+    """과목을 고른 뒤 과목코드 칸에 들어갈 글. 코드를 모르는 과목이면 적어 둔 코드를 남기되, 다른 과목 코드면 지움."""
+    cid = course_id.strip()
+    return entry.id or ("" if any(e.id == cid for e in entries) else cid)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """수업 창의 'eClass' 줄. GUI 와 웹이 이 값을 그대로 보여 줌."""
+    state: str                      # none | empty | unknown | linked | renamed | mismatch | suggest
+    tone: str                       # qt_theme · ui.css 의 톤 이름("" = 보통 글자)
+    text: str
+    apply: Entry | None = None      # [적용] 이 채울 과목
+    code: str = ""                  # 그때 과목코드 칸에 들어갈 글
+
+    def as_dict(self) -> dict:
+        a = self.apply
+        return {"state": self.state, "tone": self.tone, "text": self.text,
+                "apply": {"name": a.name, "course_id": self.code} if a else None}
+
+
+def judge(name: str, course_id: str, entries: list[Entry]) -> Verdict:
+    """적은 수업명과 과목코드가 eClass 과목과 맞는지. 문구까지 여기서 정합니다."""
+    name, cid = name.strip(), course_id.strip()
+    if not entries:
+        return Verdict("none", "dim", "과목 목록이 아직 없습니다. eClass 수집을 한 번 돌리면 과목을 고를 수 있습니다.")
+    if not name and not cid:
+        return Verdict("empty", "dim", "수업명을 적거나 목록을 펼쳐 eClass 과목을 고르세요.")
+    note = ""
+    own = next((e for e in entries if cid and e.id == cid), None)
+    if own is not None:
+        if own.name.strip() == name:
+            return Verdict("linked", "ok", f"✔ 연결됨: {own.label}")
+        same = likeness(name, own.name) if name else 0.0
+        if not name or same >= coursematch.DEFAULT_THRESHOLD:
+            return Verdict("renamed", "", f"이 코드의 과목: {own.label}" + (f" · 일치 {same:.0%}" if name else ""), own, own.id)
+        note = f"⚠ 이 코드는 다른 과목 것입니다({own.name}). "
+    elif cid:
+        note = "목록에 없는 코드입니다. "
+    s = suggest(name, entries)
+    state, tone = ("mismatch", "warn") if own is not None else ("suggest", "")
+    if s.entry is None:
+        return Verdict(state if own is not None else "unknown", tone or "dim", note + "비슷한 eClass 과목이 없습니다.")
+    code = filled(s.entry, cid, entries)
+    same = s.entry.name == name and code == cid                 # 눌러도 바뀔 것이 없음
+    return Verdict(state, tone, f"{note}{s.entry.label} · 일치 {s.score:.0%}" + (" · ⚠ 비슷한 과목이 여럿" if s.ambiguous else "")
+                   + ("" if s.entry.id else " · 코드 모름"), None if same else s.entry, code)
+
+
+def from_config_file(path: Path) -> list[Entry]:
+    """config.toml 하나로 목록 모으기: data_dir 아래 수집 기록 + course_repos + 수집 폴더.
+    설정 전체 검증은 하지 않습니다(다른 설정이 틀려도 시간표는 고칠 수 있게)."""
+    from .. import config as config_module
+
+    try:
+        raw = config_module.tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):                       # 없음 · 깨진 TOML · 깨진 글자
+        raw = {}
+    try:
+        data_dir = config_module.Config(data=raw).data_dir
+    except Exception:  # noqa: BLE001 — 경로를 못 구해도 config 쪽 목록은 씀
+        data_dir = None
+    ec = raw.get("eclass")
+    repos = ec.get("course_repos", []) if isinstance(ec, dict) else []
+    try:
+        return gather(data_dir, repos)
+    except OSError:
+        return gather(None, repos)

@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDir, QEvent, QObject, QSettings, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtGui import QColor, QFont, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
 HERE = Path(__file__).parent
@@ -102,6 +102,12 @@ def table() -> dict[str, str]:
 
 def color(name: str) -> QColor:
     return QColor(table()[name])
+
+
+def icon(name: str) -> QIcon:
+    """alfred/icons 의 그림. 밝은 바탕에서는 진한 것."""
+    light = color("bg").lightness() >= 128
+    return QIcon(str(HERE / "alfred" / "icons" / f"{name}{'-light' if light else ''}.svg"))
 
 
 def fill(html: str) -> str:

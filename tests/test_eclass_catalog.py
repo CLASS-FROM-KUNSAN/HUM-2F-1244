@@ -91,3 +91,59 @@ def test_crawler_remembers_the_full_list_and_survives_failures(tmp_path):
     broken = SimpleNamespace(layout=SimpleNamespace(state=tmp_path / "f.txt"), term="t")
     (tmp_path / "f.txt").write_text("파일", encoding="utf-8")   # 폴더 자리에 파일 → 실패
     Crawler._remember_catalog(broken, [Course("C1", "x")])      # 예외 없이 넘어감
+
+
+# ------------------------------------------------------------------
+# 펼침 목록과 판정: GUI 와 웹이 같이 부르는 함수
+# ------------------------------------------------------------------
+TERMS = [C.Entry("A1", "자료구조", "2026-1"), C.Entry("A2", "자료구조", "2026-2"),
+         C.Entry("B2", "영어2", "2026-2"), C.Entry("", "캡스톤디자인", "2026-2"),
+         C.Entry("L2", "아주 긴 이름의 인공지능융합학과 캡스톤디자인 실습과 응용", "2026-2")]
+
+
+def test_newest_term_wins_and_old_term_is_not_a_rival():
+    s = C.suggest("자료구조", TERMS)
+    assert s.entry.id == "A2" and s.confident
+    twin = [*TERMS, C.Entry("A3", "자료구조", "2026-2")]          # 같은 학기의 분반은 사람이 골라야 함
+    assert C.suggest("자료구조", twin).ambiguous
+
+
+def test_long_names_do_not_match_everything():
+    assert C.suggest("직접 쓴 과목", TERMS).entry is None
+    assert "L2" not in [o.entry.id for o in C.options("자료", TERMS)]
+    assert "L2" in [o.entry.id for o in C.options("캡스톤", TERMS)]     # 실제로 들어 있으면 나옴
+
+
+def test_options():
+    assert [o.entry.id for o in C.options("", TERMS)] == ["A2", "B2", "", "L2", "A1"]
+    assert [o.entry.id for o in C.options("자료", TERMS)] == ["A2", "A1"]
+    assert C.options("자료", TERMS)[0].label.startswith("자료구조 [A2] · 2026-2 · 일치 ")
+    assert [o.entry.id for o in C.options("b2", TERMS)] == ["B2"]
+    assert len(C.options("자료", TERMS, rest=True)) == len(TERMS)
+
+
+def test_judge():
+    j = C.judge
+    assert (j("자료구조", "", []).state, j("", "", TERMS).state) == ("none", "empty")
+    v = j("자료구조", "A2", TERMS)
+    assert (v.state, v.tone, v.apply) == ("linked", "ok", None) and "2026-2" in v.text
+    v = j("자료 구조론", "A2", TERMS)
+    assert v.state == "renamed" and v.apply.id == "A2" and "일치" in v.text
+    v = j("자료구조", "B2", TERMS)                                      # 다른 과목의 코드
+    assert (v.state, v.tone, v.apply.id) == ("mismatch", "warn", "A2") and "영어2" in v.text
+    v = j("자료구조", "ZZ", TERMS)
+    assert v.text.startswith("목록에 없는 코드") and v.as_dict()["apply"] == {"name": "자료구조", "course_id": "A2"}
+    assert j("양자역학", "", TERMS).state == "unknown"
+    assert j("캡스톤디자인", "ZZ", TERMS).apply is None                   # 눌러도 바뀔 것이 없음
+    assert C.filled(TERMS[3], "ZZ", TERMS) == "ZZ" and C.filled(TERMS[3], "B2", TERMS) == ""
+
+
+def test_from_config_file(tmp_path):
+    d = tmp_path / "data"
+    (d / "state").mkdir(parents=True)
+    C.save(d / "state", "2026-2", [_c("A2", "자료구조")])
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"[general]\ndata_dir = '{d.as_posix()}'\n", encoding="utf-8")
+    assert [e.id for e in C.from_config_file(cfg)] == ["A2"]
+    cfg.write_text("[깨진", encoding="utf-8")
+    C.from_config_file(cfg)                                       # 죽지 않음

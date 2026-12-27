@@ -303,6 +303,24 @@ class TimetableStore:
                             "name": u.name, "skipped": u.skipped_for} for u in up])
         return d
 
+    def courses(self, data: dict) -> dict:
+        """수업 창의 eClass 과목 목록과 판정. 고르고 견주는 일은 모두 eclass.catalog(서버 PC 편집기와 같은 함수).
+        list: name | course_id = 그 칸에 적은 글과 가까운 것 · all = 전부 · 빈 값 = 판정만."""
+        from ..eclass import catalog
+        name, cid, what = (_text(data.get(k, ""), w) for k, w in (("name", "수업명"), ("course_id", "과목코드"), ("list", "목록")))
+        if what not in ("", "all", "name", "course_id"):
+            raise AppError("bad_value", "목록 값을 확인하세요.")
+        found = catalog.from_config_file(self._path())
+        rows = []
+        if what == "all":
+            rows = catalog.options(name, found, rest=True)
+        elif what and (cid if what == "course_id" else name):
+            rows = catalog.options(cid if what == "course_id" else name, found)
+        return {"verdict": catalog.judge(name, cid, found).as_dict(), "any": bool(found),
+                "items": [{"name": o.entry.name, "course_id": o.entry.id, "term": o.entry.term,
+                           "fill": catalog.filled(o.entry, cid, found),
+                           "score": None if o.score is None else round(o.score * 100)} for o in rows[:MAX_COURSES]]}
+
     def write(self, data: dict) -> dict:
         """base(읽었을 때의 시간표)가 지금과 다르면 409 — 서버 PC 편집기에서 고친 것을 덮어쓰지 않게."""
         from ..timetable import model as M

@@ -24,6 +24,7 @@ from pathlib import Path
 
 import shiboken6
 from PySide6.QtCore import (
+    QAbstractListModel,
     QDate,
     QEvent,
     QFile,
@@ -31,6 +32,7 @@ from PySide6.QtCore import (
     QIODevice,
     QLibraryInfo,
     QLocale,
+    QModelIndex,
     QObject,
     QRectF,
     QSize,
@@ -46,6 +48,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QIcon,
     QKeySequence,
     QPainter,
     QPainterPath,
@@ -526,6 +529,73 @@ class _OnResize(QObject):
         return False
 
 
+class _OptionModel(QAbstractListModel):
+    """펼침 목록의 줄. 보이는 글은 이름·코드·학기·일치율, 칸에 들어가는 글은 이름 또는 코드."""
+
+    def __init__(self, parent: QObject, edit: QLineEdit, by_code: bool) -> None:
+        super().__init__(parent)
+        self.edit, self.by_code = edit, by_code
+        self.rows: list[eclass_catalog.Option] = []
+
+    def put(self, rows: list[eclass_catalog.Option]) -> None:
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
+
+    def rowCount(self, _parent=QModelIndex()) -> int:  # noqa: B008
+        return len(self.rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or index.row() >= len(self.rows):
+            return None
+        o = self.rows[index.row()]
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return o.label
+        if role == Qt.ItemDataRole.EditRole:
+            return (o.entry.id or self.edit.text()) if self.by_code else o.entry.name
+        return None
+
+
+class _CoursePicker(QObject):
+    """입력칸 하나에 붙는 과목 펼침 목록. 적으면 가까운 과목, ▾(또는 아래 화살표)는 전부."""
+
+    def __init__(self, edit: QLineEdit, owner: CourseEditor, by_code: bool) -> None:
+        super().__init__(edit)
+        self.edit, self.owner = edit, owner
+        self.model = _OptionModel(self, edit, by_code)
+        comp = self.comp = QCompleter(self.model, self)
+        comp.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)   # 고르고 차례 매기는 것은 catalog 가 함
+        comp.setCompletionRole(Qt.ItemDataRole.EditRole)
+        comp.setMaxVisibleItems(10)
+        edit.setCompleter(comp)
+        comp.activated[QModelIndex].connect(self._chosen)
+        edit.textEdited.connect(self._typed)        # textChanged 이면 고르는 순간 줄이 바뀌어 다른 과목이 들어감
+        self.action = edit.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
+        self.action.setToolTip("eClass 과목 목록 펼치기 (아래 화살표)")
+        self.action.triggered.connect(self.open_all)
+        qt_theme.follow(edit, lambda: self.action.setIcon(qt_theme.icon("down")))
+        edit.installEventFilter(self)
+
+    def _typed(self, text: str) -> None:
+        self.model.put(eclass_catalog.options(text, self.owner.catalog) if text.strip() else [])
+
+    def open_all(self) -> None:
+        self.model.put(eclass_catalog.options(self.owner.name.text(), self.owner.catalog, rest=True))
+        self.edit.setFocus()
+        self.comp.setCompletionPrefix("")
+        self.comp.complete()
+
+    def _chosen(self, index) -> None:
+        if index.isValid() and index.row() < len(self.model.rows):
+            self.owner.choose(self.model.rows[index.row()].entry)
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Down and not self.comp.popup().isVisible():
+            self.open_all()
+            return True
+        return False
+
+
 class CourseEditor:
     """course_dialog.ui 를 감싸 Course 를 주고받습니다."""
 
@@ -595,14 +665,10 @@ class CourseEditor:
         buttons.accepted.connect(self._try_accept)
         buttons.rejected.connect(self.dlg.reject)
 
-        # eClass 과목 연결: 이름 자동 완성 + 가장 가까운 과목 제안.
-        self._sugg: eclass_catalog.Suggestion | None = None
-        if self.catalog:
-            comp = QCompleter([e.name for e in self.catalog], self.dlg)
-            comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-            comp.setFilterMode(Qt.MatchFlag.MatchContains)
-            comp.activated.connect(lambda _t: self._suggest())
-            self.name.setCompleter(comp)
+        # eClass 과목: 수업명·과목코드 칸 모두 같은 펼침 목록. 고르면 둘 다 채움(목록에 없으면 그냥 적으면 됨).
+        self._verdict: eclass_catalog.Verdict | None = None
+        self.pickers = [_CoursePicker(edit, self, by_code) for edit, by_code in ((self.name, False), (self.course_id, True))] \
+            if self.catalog else []
         self.name.textChanged.connect(self._suggest)
         self.course_id.textChanged.connect(self._suggest)
         self.apply_btn.clicked.connect(self.apply_suggestion)
@@ -632,46 +698,22 @@ class CourseEditor:
             self._fit_suggestion_height()
 
     def _suggest_text(self) -> None:
-        if not self.catalog:
-            self._sugg = None
-            self.suggestion.setText("과목 목록이 아직 없습니다. eClass 수집을 한 번 돌리면 "
-                                    "과목코드를 고를 수 있습니다.")
-            qt_theme.mark(self.suggestion, "tone", "dim")
-            self.apply_btn.setEnabled(False)
-            return
-        s = eclass_catalog.suggest(self.name.text(), self.catalog, self.course_id.text())
-        self._sugg = s
-        cid = self.course_id.text().strip()
-        if s.entry is None:
-            self.suggestion.setText("비슷한 eClass 과목이 없습니다." if self.name.text().strip()
-                                    else "수업명을 적으면 eClass 과목을 찾아 드립니다.")
-            qt_theme.mark(self.suggestion, "tone", "dim")
-            self.apply_btn.setEnabled(False)
-            return
-        linked = bool(cid) and cid == s.entry.id and self.name.text().strip() == s.entry.name
-        if linked:
-            self.suggestion.setText(f"✔ 연결됨: {s.entry.name} [{s.entry.id}]")
-            self.suggestion.setToolTip(s.entry.label)
-            qt_theme.mark(self.suggestion, "tone", "ok")
-            self.apply_btn.setEnabled(False)
-            return
-        warn = " · ⚠ 비슷한 과목이 여럿" if s.ambiguous else ""
-        no_id = " · 코드 모름" if not s.entry.id else ""
-        code = f" [{s.entry.id}]" if s.entry.id else ""
-        self.suggestion.setText(f"{s.entry.name}{code} · 일치 {s.score:.0%}{warn}{no_id}")
-        self.suggestion.setToolTip(s.entry.label)
-        qt_theme.mark(self.suggestion, "tone", "")
-        self.apply_btn.setEnabled(True)
+        v = self._verdict = eclass_catalog.judge(self.name.text(), self.course_id.text(), self.catalog)
+        self.suggestion.setText(v.text)
+        self.suggestion.setToolTip(v.apply.label if v.apply else "")
+        qt_theme.mark(self.suggestion, "tone", v.tone)
+        self.apply_btn.setEnabled(v.apply is not None)
 
     def apply_suggestion(self) -> None:
         """제안된 과목의 정식 이름과 코드로 채웁니다(코드를 모르면 이름만)."""
-        s = self._sugg
-        if s is None or s.entry is None:
-            return
-        self.name.setText(s.entry.name)
-        if s.entry.id:
-            self.course_id.setText(s.entry.id)
-        self._suggest()
+        if self._verdict is not None and self._verdict.apply is not None:
+            self.choose(self._verdict.apply)
+
+    def choose(self, entry: eclass_catalog.Entry) -> None:
+        code = eclass_catalog.filled(entry, self.course_id.text(), self.catalog)
+        self.name.setText(entry.name)
+        self.course_id.setText(code)
+
     def _pick(self, hex_: str) -> None:
         self.color = hex_.upper()
         for b in self._swatches:
@@ -984,7 +1026,7 @@ class LinkDialog(QDialog):
         hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setVisible(False)
-        coded = [e for e in catalog if e.id]
+        coded = [o.entry for o in eclass_catalog.options("", catalog) if o.entry.id]      # 최근 학기 먼저
         # 콤보 데이터에는 번호만 넣습니다. 파이썬 객체를 QVariant 로 넣으면 다른 창이
         # 정리되는 순간과 겹칠 때 접근 위반으로 죽은 적이 있습니다.
         self.coded = coded
@@ -1109,25 +1151,7 @@ class TimetableWindow(QMainWindow):
 
     # -- eClass 과목 연결 ------------------------------------------------
     def _load_catalog(self) -> list[eclass_catalog.Entry]:
-        """config 의 data_dir 아래 수집 기록 + course_repos + 수집 폴더.
-        설정 전체 검증은 하지 않습니다(다른 설정이 틀려도 시간표는 고칠 수 있게)."""
-        from .. import config as config_module
-
-        try:
-            raw = M.tomllib.loads(self.path.read_text(encoding="utf-8-sig")) \
-                if self.path.exists() else {}
-        except (OSError, M.tomllib.TOMLDecodeError, UnicodeDecodeError):
-            raw = {}
-        try:
-            data_dir = config_module.Config(data=raw).data_dir
-        except Exception:  # noqa: BLE001 — 경로를 못 구해도 config 쪽 목록은 씀
-            data_dir = None
-        repos = (raw.get("eclass", {}) or {}).get("course_repos", []) \
-            if isinstance(raw.get("eclass"), dict) else []
-        try:
-            return eclass_catalog.gather(data_dir, repos)
-        except OSError:
-            return eclass_catalog.gather(None, repos)
+        return eclass_catalog.from_config_file(self.path)
 
     def fetch_course_list(self) -> bool:
         """eclass_probe.bat 로 과목 목록을 받아 옴(비밀번호가 없으면 set_password.bat 1)."""
