@@ -309,6 +309,55 @@ def test_publish_only_patches_when_changed():
     assert link.server_url("100.64.0.1", 8765, https=True, dns_name="pc.tail0.ts.net") == "https://pc.tail0.ts.net:8765"
 
 
+def test_link_is_checked_every_five_minutes_and_put_back(tmp_path, monkeypatch):
+    """서버가 도는 동안 설명란을 5분마다 읽고, 누가 지우면 다시 올림. 그대로면 쓰지 않음."""
+    from types import SimpleNamespace as NS
+
+    from syncnote.admin_server import channel, server
+    from syncnote.stream import tailnet
+    t, naps, seen = FakeTransport("녹화"), [], []
+    node = NS(running=True, ipv4="100.64.0.1", dns_name="", host_name="pc", backend_state="Running")
+    monkeypatch.setattr(tailnet, "find_exe", lambda: "x")
+    monkeypatch.setattr(tailnet, "status", lambda _e: node)
+    monkeypatch.setattr(channel, "installed", lambda: False)
+    monkeypatch.setattr(server, "port_busy", lambda h, p: False)
+    monkeypatch.setattr(link, "_routes", lambda o, r: [t])
+    monkeypatch.setattr(server.web, "make_http", lambda *a: NS(serve_forever=lambda: None, shutdown=lambda: None))
+    for name in ("Keeper", "Watcher", "Sweeper"):
+        monkeypatch.setattr(server, name, lambda *a, **k: NS(start=lambda: None, stop=lambda: None, every=lambda *a: None, run=None, kick=None))
+    monkeypatch.setattr(server.console, "Console", lambda *a: NS(start=lambda: None, close=lambda: None))
+    monkeypatch.setattr(server, "forget_old_key", lambda: None)
+
+    def nap(sec):
+        naps.append(sec)
+        seen.append(t.desc)
+        if len(naps) == 2:
+            t.desc = "녹화"                                   # 누가 링크를 지움
+        if len(naps) == 4:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(server, "time", NS(sleep=nap, time=__import__("time").time))
+
+    class Cfg(dict):
+        data_dir = tmp_path
+    with pytest.raises(KeyboardInterrupt):
+        server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}))
+    assert naps == [300] * 4
+    assert all("http://100.64.0.1:8765" in d for d in seen) and len(t.patches) == 2
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_two_servers_do_not_keep_overwriting_each_other(monkeypatch, alive):
+    from syncnote.admin_server import server
+    monkeypatch.setattr(server, "port_busy", lambda h, p: alive and (h, p) == ("100.64.0.9", 8765))
+    t = FakeTransport("관리 서버: http://100.64.0.9:8765")
+    ok, msg = link.publish("http://100.64.0.1:8765", "o", "r", transport=t)
+    assert ok is not alive and len(t.patches) == (0 if alive else 1)
+    assert ("다른 PC" in msg) == alive
+    same = FakeTransport("관리 서버: http://100.64.0.1:9999")                     # 같은 PC 의 포트만 바뀜
+    monkeypatch.setattr(server, "port_busy", lambda h, p: True)
+    assert link.publish("http://100.64.0.1:8765", "o", "r", transport=same)[0]
+
+
 class NoRights(FakeTransport):
     """릴리스는 올릴 수 있지만 저장소 설정은 못 바꾸는 로그인. quiet 면 gh 처럼 오류 없이 넘어감."""
 
@@ -338,7 +387,7 @@ def test_token_then_gh(monkeypatch):
     rest = object.__new__(incidents.RestTransport)
     monkeypatch.setattr(incidents, "make_transport", lambda o, r: rest)
     monkeypatch.setattr(incidents, "gh_ready", lambda: True)
-    got = link._routes("o", "r")
+    got = list(link._routes("o", "r"))
     assert got[0] is rest and isinstance(got[1], incidents.GhTransport)
 
 

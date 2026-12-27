@@ -209,16 +209,13 @@ def run(cfg, *, publish_only: bool = False, dry_run: bool = False) -> int:
     con = console.Console(core.console, state)
     con.start()
     log.info("관리 서버를 열었습니다: %s", url)
-    published_at, published_url = 0.0, ""
     try:
         while True:
-            if bool(ac.get("publish_link", True)) and (url != published_url or time.time() - published_at > 6 * 3600):
+            if bool(ac.get("publish_link", True)):       # 매번 설명란을 읽어 보고, 없거나 다르면 다시 올림
                 changed, msg = link.publish(url, owner, repo)
                 ok = changed or msg == link.SAME
                 link.Status(state).write(ok=ok, msg=msg, url=url, repo=f"{owner}/{repo}")
-                if ok:
-                    published_url, published_at = url, time.time()
-            time.sleep(600)
+            time.sleep(link.CHECK_SEC)
             try:                                         # 태일넷 IP 가 바뀌면 다시 열기(작업 스케줄러가 곧 다시 띄움)
                 now_ip = tailnet.status(tailnet.find_exe()).ipv4
             except Exception:  # noqa: BLE001

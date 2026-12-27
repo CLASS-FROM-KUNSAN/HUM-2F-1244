@@ -17,6 +17,7 @@ log = get_logger("admin_server.link")
 
 LABEL = "관리 서버:"
 _SEG = re.compile(r"\s*(?:·\s*)?관리 서버:\s*\S+")
+CHECK_SEC = 5 * 60      # 설명란에 링크가 있는지 보는 주기(사용자 결정)
 MAX_DESC = 350          # GitHub 설명란 한도(넉넉히 아래로)
 
 
@@ -42,15 +43,26 @@ NO_LOGIN = ("GitHub 로그인이 없습니다. scripts\\set_password.bat 에서 
 SAME = "이미 최신"
 
 
-def _routes(owner: str, repo: str) -> list:
+def _routes(owner: str, repo: str):
     """써 볼 길: 저장해 둔 토큰 → gh 로그인. 토큰은 릴리스만 되고 저장소 설정은 못 바꾸는 경우가 있어 둘 다."""
     from .. import incidents
 
     first = incidents.make_transport(owner, repo)
-    out = [first] if first is not None else []
-    if isinstance(first, incidents.RestTransport) and incidents.gh_ready():
-        out.append(incidents.GhTransport(owner, repo))
-    return out
+    if first is not None:
+        yield first
+    if isinstance(first, incidents.RestTransport) and incidents.gh_ready():       # 앞의 길이 안 됐을 때만 물어봄
+        yield incidents.GhTransport(owner, repo)
+
+
+def _other_server(current: str, url: str) -> str:
+    """설명란에 다른 PC 의 관리 서버가 올라가 있고 지금 열려 있으면 그 주소. 두 PC 가 5분마다 서로 덮어쓰지 않게.
+    태일넷 주소(100.x)만 두드려 봄. 닫혀 있으면(IP 가 바뀐 옛 링크 포함) 빈 글."""
+    from .server import port_busy
+
+    m = re.search(r"관리 서버:\s*https?://(100(?:\.\d{1,3}){3}):(\d{1,5})(?!\d)", current)
+    if not m or f"//{m[1]}:" in url or int(m[2]) > 65535:
+        return ""
+    return m[0].split(":", 1)[1].strip() if port_busy(m[1], int(m[2])) else ""
 
 
 def _why(exc: Exception) -> str:
@@ -71,6 +83,8 @@ def _put(t, path: str, url: str, dry_run: bool) -> tuple[bool, str]:
     new = merge_description(current, url)
     if new == current:
         return False, SAME
+    if other := _other_server(current, url):
+        return False, f"다른 PC 의 관리 서버가 올라가 있습니다({other}). PC 마다 [admin_server] repo 를 다르게 적거나 한쪽 publish_link 를 끄세요."
     if dry_run:
         return True, f"(미리보기) {current!r} → {new!r}"
     t.patch(path, {"description": new})
@@ -109,13 +123,13 @@ class Status:
             return {}
 
     def write(self, *, ok: bool, msg: str, url: str, repo: str) -> None:
-        """결과가 바뀐 때만 로그(실패하면 10분마다 다시 하므로)."""
+        """결과가 바뀐 때만 로그(실패하면 5분마다 다시 하므로)."""
         was = self.read()
         if (was.get("ok"), was.get("msg"), was.get("url")) != (ok, msg, url):
             if ok:
                 log.info("관리 서버 링크를 저장소 설명란에 올렸습니다: %s", repo)
             else:
-                log.warning("관리 서버 링크를 저장소 설명란에 올리지 못했습니다(10분마다 다시): %s", msg)
+                log.warning("관리 서버 링크를 저장소 설명란에 올리지 못했습니다(5분마다 다시): %s", msg)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name("link.json.tmp")
