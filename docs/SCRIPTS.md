@@ -97,6 +97,7 @@ cp949 창과 UTF-8 창 **모두에서** 이전 줄의 한글 조각이 명령으
 | `admin_unlock.bat` | 잠겼으면 침해 잠금 풀기(학번·비밀번호·GitHub 토큰·인증 앱 모두, 토큰은 확인 뒤 폐기). 잠겨 있지 않으면 관리 서버와 중계의 접속·틀린 횟수·경보·활동 기록·허용 기기를 서버마다 따로 관리(여는 쪽은 인증 앱 코드). 잠긴 채 폰도 잃어버렸으면 `--new-app`. [ADMIN_SERVER.md](ADMIN_SERVER.md) |
 | `admin_totp_reset.bat` | 폰을 잃어버렸을 때 인증 앱 등록 지우기. 등록할 때 정한 보안 질문에 모두 맞아야 함. 서버 PC 에서만. [ADMIN_SERVER.md](ADMIN_SERVER.md) |
 | `admin_audit.bat` | 관리 서버 활동 기록의 봉인 사슬을 점검하고 GitHub 앵커와 맞춰 봄(읽기만). `--offline` GitHub 없이 · `--new-chain` 어긋난 기록을 보관하고 새로 시작(인증 앱 코드). [ADMIN_SERVER.md](ADMIN_SERVER.md) |
+| `admin_link.bat` | 관리 서버 주소를 저장소 설명란(About)에 지금 올리고, 안 되면 이유를 보여 줌. `--dry-run` 은 미리 보기. 평소에는 서버가 스스로 올림. [ADMIN_SERVER.md](ADMIN_SERVER.md) |
 | `set_password.bat` | 비밀번호·토큰을 Windows 자격 증명 관리자에 저장(화면·파일에 안 남음). `set_password.bat 1` 처럼 번호를 주면 메뉴 없이 그 항목. |
 | `doctor.bat` | 환경 점검. 맨 처음 Windows 판 안내(`_os_check.bat`) — **절대 멈추지 않음**, 오래된 빌드는 호환 경로로 설치. doctor 는 Windows 판·빌드를 보고하고, 이슈에 붙일 인벤토리가 없거나 하루 지났으면 뒤에서 모음. |
 | `devices.bat` | 오디오 장치 목록(이름을 config.toml 에 적음). |

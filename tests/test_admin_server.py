@@ -294,6 +294,7 @@ class FakeTransport:
 
     def patch(self, path, payload):
         self.patches.append(payload)
+        self.desc = payload["description"]
 
 
 def test_publish_only_patches_when_changed():
@@ -306,6 +307,80 @@ def test_publish_only_patches_when_changed():
     assert link.publish(url, "o", "r", transport=FakeTransport(fail=True))[0] is False
     assert link.publish(url, "", "r")[0] is False
     assert link.server_url("100.64.0.1", 8765, https=True, dns_name="pc.tail0.ts.net") == "https://pc.tail0.ts.net:8765"
+
+
+class NoRights(FakeTransport):
+    """릴리스는 올릴 수 있지만 저장소 설정은 못 바꾸는 로그인. quiet 면 gh 처럼 오류 없이 넘어감."""
+
+    def __init__(self, quiet: bool) -> None:
+        super().__init__("")
+        self.quiet = quiet
+
+    def patch(self, path, payload):
+        if not self.quiet:
+            raise RuntimeError("GitHub PATCH ... -> 403: Resource not accessible by personal access token")
+
+
+@pytest.mark.parametrize("quiet", [True, False])
+def test_link_failure_is_noticed_and_the_other_login_is_tried(monkeypatch, quiet):
+    url, good = "http://100.64.0.1:8765", FakeTransport()
+    monkeypatch.setattr(link, "_routes", lambda o, r: [NoRights(quiet)])
+    ok, why = link.publish(url, "o", "r")
+    assert not ok and "Administration" in why
+    monkeypatch.setattr(link, "_routes", lambda o, r: [NoRights(quiet), good])
+    assert link.publish(url, "o", "r")[0] and url in good.desc
+    monkeypatch.setattr(link, "_routes", lambda o, r: [])
+    assert link.publish(url, "o", "r") == (False, link.NO_LOGIN)
+
+
+def test_token_then_gh(monkeypatch):
+    from syncnote import incidents
+    rest = object.__new__(incidents.RestTransport)
+    monkeypatch.setattr(incidents, "make_transport", lambda o, r: rest)
+    monkeypatch.setattr(incidents, "gh_ready", lambda: True)
+    got = link._routes("o", "r")
+    assert got[0] is rest and isinstance(got[1], incidents.GhTransport)
+
+
+def test_link_status_is_kept_for_doctor_and_logged_once(tmp_path, monkeypatch, caplog):
+    from syncnote.admin_server import server
+    cfg = {"admin_server.publish_link": True}
+    assert "뜬 적이 없습니다" in link.report(cfg, tmp_path)[0][2]
+    st = link.Status(tmp_path)
+    lines = []
+    monkeypatch.setattr(link.log, "warning", lambda m, *a: lines.append(m % a))
+    for _ in range(3):
+        st.write(ok=False, msg="권한이 없습니다", url="http://100.64.0.1:8765", repo="o/r")
+    assert len(lines) == 1 and "권한이 없습니다" in lines[0]
+    monkeypatch.setattr(server, "port_busy", lambda h, p: (h, p) == ("100.64.0.1", 8765))
+    rows = link.report(cfg, tmp_path)
+    assert [r[0] for r in rows] == ["O", "X"] and "권한이 없습니다" in rows[1][2]
+    st.write(ok=True, msg="", url="http://100.64.0.1:8765", repo="o/r")
+    assert [r[0] for r in link.report(cfg, tmp_path)] == ["O", "O"]
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_publish_only_tells_the_reason_and_exit_code(tmp_path, monkeypatch, capsys, works):
+    from types import SimpleNamespace as NS
+
+    from syncnote.admin_server import channel, server
+    from syncnote.stream import tailnet
+    monkeypatch.setattr(tailnet, "find_exe", lambda: "x")
+    monkeypatch.setattr(tailnet, "status", lambda _e: NS(running=True, ipv4="100.64.0.1", dns_name="pc.t.ts.net",
+                                                        host_name="pc", backend_state="Running"))
+    monkeypatch.setattr(channel, "installed", lambda: False)
+    monkeypatch.setattr(server, "port_busy", lambda h, p: False)
+    monkeypatch.setattr(link, "_routes", lambda o, r: [FakeTransport() if works else NoRights(True)])
+
+    class Cfg(dict):
+        data_dir = tmp_path
+    rc = server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}), publish_only=True)
+    out = capsys.readouterr().out
+    assert rc == (0 if works else 1) and "http://100.64.0.1:8765" in out and "열려 있지 않음" in out
+    assert ("[O]" in out) == works
+    monkeypatch.setattr(tailnet, "status", lambda _e: NS(running=False, ipv4="", dns_name="", host_name="", backend_state="NeedsLogin"))
+    assert server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}), publish_only=True) == 1
+    assert "NeedsLogin" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("spec", "want"), [

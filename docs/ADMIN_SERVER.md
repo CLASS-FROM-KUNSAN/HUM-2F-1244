@@ -42,6 +42,10 @@ IP·포트가 바뀌면 그 구간만 고칩니다(다른 글은 그대로, 바�
 열리지 않지만 **공개 저장소면 기기 이름·주소는 보입니다**.
 미리 보기: `python -m syncnote admin-server --publish-only --dry-run`.
 
+**안 올라오면** 서버 PC 에서 `scripts\admin_link.bat`(지금 올리고 이유를 보여 줌)이나 `scripts\doctor.bat` 의 `관리 서버` 칸.
+흔한 까닭: 서버가 뜬 적이 없음 · Tailscale 로그인이 안 됨 · 토큰에 저장소 설정 권한이 없음(fine-grained 는
+**Administration 읽기·쓰기**. 릴리스 업로드는 이것 없이도 되므로 토큰이 멀쩡해 보임). 토큰이 안 되면 `gh` 로그인으로 한 번 더 해 봅니다.
+
 ## 관리 화면 (게이트 통과 뒤)
 
 | 화면 | 하는 일 | 웹에서 안 하는 일 |

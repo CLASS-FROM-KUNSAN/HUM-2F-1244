@@ -113,7 +113,10 @@ def run(cfg, *, publish_only: bool = False, dry_run: bool = False) -> int:
         if not warned:
             log.warning("Tailscale 이 준비되지 않아 관리 서버를 기다립니다(60초마다 다시): %s", why)
             warned = True
+        note = link.Status(Layout(cfg.data_dir).state)
+        note.write(ok=False, msg=f"Tailscale 이 준비되지 않았습니다({why}). 앱을 열어 로그인하세요.", url="", repo=f"{owner}/{repo}")
         if publish_only:
+            print(note.read().get("msg", why))
             return 1
         time.sleep(60)
 
@@ -127,8 +130,13 @@ def run(cfg, *, publish_only: bool = False, dry_run: bool = False) -> int:
     url = link.server_url(node.ipv4, port, https=https, dns_name=node.dns_name)
     if publish_only:
         changed, msg = link.publish(url, owner, repo, dry_run=dry_run)
-        print(f"{url}\n{msg}")
-        return 0
+        ok = changed or msg == link.SAME
+        if not dry_run:
+            link.Status(Layout(cfg.data_dir).state).write(ok=ok, msg=msg, url=url, repo=f"{owner}/{repo}")
+        print(f"주소      {url}\n저장소    {owner}/{repo}\n설명란    {'[O]' if ok else '[X]'} {msg}")
+        up = port_busy(node.ipv4, port)
+        print("서버      " + ("[O] 열려 있음" if up else "[X] 열려 있지 않음 — 링크를 눌러도 안 열립니다. scripts\\admin_server.bat 을 실행하세요."))
+        return 0 if ok else 1
     if not split and port_busy(node.ipv4, port):
         log.info("관리 서버가 이미 실행 중입니다(%s)", url)
         return 0
@@ -206,7 +214,9 @@ def run(cfg, *, publish_only: bool = False, dry_run: bool = False) -> int:
         while True:
             if bool(ac.get("publish_link", True)) and (url != published_url or time.time() - published_at > 6 * 3600):
                 changed, msg = link.publish(url, owner, repo)
-                if changed or msg == "이미 최신":
+                ok = changed or msg == link.SAME
+                link.Status(state).write(ok=ok, msg=msg, url=url, repo=f"{owner}/{repo}")
+                if ok:
                     published_url, published_at = url, time.time()
             time.sleep(600)
             try:                                         # 태일넷 IP 가 바뀌면 다시 열기(작업 스케줄러가 곧 다시 띄움)

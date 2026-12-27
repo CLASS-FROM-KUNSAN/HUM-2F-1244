@@ -433,6 +433,15 @@ def _doctor(args, rep: dict) -> int:
                                 "detail": f"{st.describe()} — {fix}"})
             ok = False
 
+    # 관리 서버 — 안 떠 있거나 링크를 못 올려도 아무 표시가 없었음
+    from .admin_server import link as _link
+
+    if bool(cfg.get("admin_server.enabled", True)):
+        print("\n  관리 서버")
+        for mark, name, detail in _link.report(cfg, layout.state):
+            print(f"    [{mark}] {name:<16} {detail}")
+            section("관리 서버").append({"mark": mark, "name": name, "detail": detail})
+
     # git · gh — 필수(자동 업데이트, 오류 이슈 보고)
     import shutil as _shutil
 
