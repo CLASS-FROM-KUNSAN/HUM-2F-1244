@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from syncnote import webcss
 from syncnote.admin_server.core import APPS, STATIC
 
 _DARK, _LIGHT = (dict(re.findall(r"--([\w-]+):\s*([^;]+);", x))
@@ -135,6 +136,7 @@ def test_the_relay_uses_these_very_files():
 
     from syncnote.stream import pages
     files = [(STATIC / n).read_text(encoding="utf-8") for n in ("tokens.css", "ui.css", "theme.js")]
+    files[0] = webcss.tokens_css()
     assert pages.CSS.startswith(files[0] + files[1]) and files[2] == pages.THEME
     extra = pages.CSS[len(files[0] + files[1]):]
     assert "#" not in extra and set(re.findall(r"var\(--([\w-]+)\)", extra)) <= set(TOKENS)
@@ -151,3 +153,14 @@ def test_the_home_button_says_where_it_goes():
     """글자 없이 그림만 있는 버튼이라 화면 낭독기와 마우스 설명에는 이름이 있어야 함."""
     for n in ("alfred.html", "timetable.html"):
         assert '<a class="back" href="/" aria-label="홈으로" title="홈으로"><svg' in HTML[n], n
+
+
+def test_the_device_setting_works_without_the_script():
+    """서버가 덧붙이는 규칙: theme.js 가 못 돌면 기기의 라이트·다크를 브라우저가 직접 고름. 돌면 data-theme 이 이김."""
+    raw, sent = (STATIC / "tokens.css").read_text(encoding="utf-8"), webcss.tokens_css()
+    assert sent.startswith(raw)
+    extra = sent[len(raw):]
+    assert extra.startswith("@media (prefers-color-scheme:light){:root:not([data-theme]){") and extra.count("{") == extra.count("}") == 2
+    assert dict(re.findall(r"--([\w-]+):\s*([^;]+);", extra)) == _LIGHT and "color-scheme:light" in extra
+    from syncnote.admin_server import core
+    assert core._open("/static/tokens.css").body.decode("utf-8") == sent
