@@ -260,10 +260,23 @@ def _courses_in(text: str, ids: Sequence[str], courses: Sequence) -> list[tuple[
             who = [c for c in who if c.professor and c.professor in part]
         if len(who) == 1:
             out.append((who[0], part))
+    out = _check_professors(text, picked, out)
     if not out:                                             # 이름은 달라도 링크의 과목코드가 하나면 그것
         code = [c for c in courses if c.course_id in ids or c.course_id in re.findall(r"\d{13}", text)]
         out = [(code[0], text)] if len(code) == 1 else []
     return out
+
+
+def _check_professors(text: str, picked: list[tuple[int, int]], out: list[tuple[object, str]]) -> list[tuple[object, str]]:
+    """'과목A 과목B / 교수A 교수B' 처럼 이름을 먼저 다 적고 교수명을 뒤에 같은 차례로 적은 칸이면, 차례대로 맞춰 보고
+    교수명이 다른 과목은 뺌. 실기(2026-12): 토요일 칸에 교수가 다른 과목의 이름이 섞여 있어, 그대로 읽으면 그 과목을
+    매주 토요일에 녹화할 뻔했음(공식 수강편람에는 그 시간에 없음)."""
+    if len(picked) < 2 or len(out) != len(picked):
+        return out
+    names = re.findall(r"[가-힣]{2,4}", text[picked[-1][1]:])
+    if len(names) != len(picked):                           # '과목 / 교수' 를 과목마다 적은 보통 칸은 여기서 끝
+        return out
+    return [(c, part) for (c, part), who in zip(out, names, strict=True) if not c.professor or who in c.professor]
 
 
 def _day_columns(row: Sequence[Cell]) -> dict[int, str]:

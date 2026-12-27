@@ -71,6 +71,16 @@ def test_unread_lists_only_courses_on_the_page():
     assert {c.name for c in S.unread([t], C, got)} == {"영어2_01", "영어2_23"}       # 화면에 없는 과목은 안 나옴
 
 
+@pytest.mark.parametrize("text, want", [
+    ("자료구조 영어2 / 김교수 이교수", {"2026211605005", "2026211784823"}),    # 이름 먼저, 교수명 뒤에 같은 차례
+    ("자료구조 영어2 / 최교수 이교수", {"2026211784823"}),                     # 실기(2026-12): 교수가 다른 과목 이름이 섞임
+])
+def test_a_name_with_another_courses_professor_is_not_read(text, want):
+    """그대로 읽으면 그 과목을 매주 토요일에 녹화했음(공식 수강편람에는 그 시간에 없음)."""
+    t = [head("교시", "월", "화", "수", "목", "금", "토"), row("1교시\n09:10~10:00", "", "", "", "", "", text)]
+    assert set(S.read_week([t], C)) == want
+
+
 def test_period_zero():
     assert S.text(S.parse_when("월0·1")) == "월 08:10~10:00"
 
