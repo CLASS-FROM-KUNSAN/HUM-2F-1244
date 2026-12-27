@@ -253,3 +253,64 @@ def test_existing_identity_is_never_overwritten(repos):
     sh(pc, "config", "--local", "user.email", "person@example.com")
     assert U.ensure_identity(pc) is False
     assert sh(pc, "config", "user.email").strip() == "person@example.com"
+
+
+# --- 원격 기록을 다시 쓴 뒤(개인정보를 지우려고 강제 푸시) -------------------------------------------
+def rewrite(dev, text="v = 'fake'\n"):
+    """첫 커밋부터 내용을 바꿔 기록을 다시 쓰고 강제 푸시. 옛 기록과 같은 줄이 서로 달라짐."""
+    sh(dev, "checkout", "--orphan", "new")
+    (dev / "src" / "a.py").write_text(text, encoding="utf-8")
+    sh(dev, "add", "-A")
+    sh(dev, "commit", "-m", "rewritten")
+    sh(dev, "push", "--force", "origin", "new:main")
+
+
+def test_follows_a_rewritten_history_instead_of_getting_stuck(repos):
+    _o, dev, pc, state = repos
+    push(dev, "src/a.py", "v = 'real'\n")
+    assert run(pc, state).status == "updated"
+    rewrite(dev)
+    res = run(pc, state)
+    assert res.status == "updated" and "다시 쓰여" in res.message, res.message
+    assert (pc / "src" / "a.py").read_text(encoding="utf-8") == "v = 'fake'\n"
+    assert sh(pc, "rev-parse", "HEAD") == sh(pc, "rev-parse", "origin/main")
+    assert any(b.strip().startswith("syncnote-before-rewrite-") for b in sh(pc, "branch").splitlines())
+    assert run(pc, state).status == "up_to_date"                          # 다음부터는 평소대로
+
+
+def test_local_commits_are_put_back_on_the_new_history(repos):
+    _o, dev, pc, state = repos
+    assert run(pc, state).status == "up_to_date"
+    sh(pc, "fetch", "origin")
+    (pc / "notes.txt").write_text("local\n", encoding="utf-8")
+    sh(pc, "add", "notes.txt")
+    sh(pc, "commit", "-m", "local only")
+    (pc / "untracked.txt").write_text("keep\n", encoding="utf-8")
+    rewrite(dev)
+    res = run(pc, state)
+    assert res.status == "updated" and "1개 다시 얹음" in res.message, res.message
+    assert (pc / "notes.txt").exists() and (pc / "untracked.txt").read_text(encoding="utf-8") == "keep\n"
+    assert (pc / "src" / "a.py").read_text(encoding="utf-8") == "v = 'fake'\n"
+
+
+def test_a_local_commit_that_clashes_is_left_on_the_backup_branch(repos):
+    _o, dev, pc, state = repos
+    sh(pc, "fetch", "origin")
+    (pc / "src" / "a.py").write_text("v = 'mine'\n", encoding="utf-8")
+    sh(pc, "commit", "-am", "local edit")
+    rewrite(dev)
+    res = run(pc, state)
+    assert res.status == "updated" and "가지 syncnote-before-rewrite-" in res.message, res.message
+    assert (pc / "src" / "a.py").read_text(encoding="utf-8") == "v = 'fake'\n"
+    assert not (pc / ".git" / "CHERRY_PICK_HEAD").exists() and sh(pc, "status", "--porcelain") == ""
+    keep = next(b.strip() for b in sh(pc, "branch").splitlines() if "syncnote-before-rewrite-" in b)
+    assert "mine" in sh(pc, "show", f"{keep}:src/a.py")
+
+
+def test_a_normal_update_never_takes_the_rewrite_path(repos):
+    _o, dev, pc, state = repos
+    run(pc, state)
+    push(dev, "src/a.py", "v = 9\n")
+    res = run(pc, state)
+    assert res.status == "updated" and "다시 쓰여" not in res.message
+    assert not any("syncnote-before-rewrite-" in b for b in sh(pc, "branch").splitlines())
