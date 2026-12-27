@@ -52,6 +52,29 @@ def test_week_table():
     assert "2026211784801" not in got                                            # 어느 분반인지 모르면 안 읽음
 
 
+@pytest.mark.parametrize("text", [
+    "자료구조 / 김교수\n영어2 / 이교수", "자료구조 / 김교수 영어2 / 이교수", "자료구조 / 김교수, 영어2 / 이교수",
+    "자료구조 / 김교수영어2 / 이교수", "자료구조_05 / 김교수\n\n영어2_23 / 이교수", "영어2 / 이교수\n자료구조 / 김교수"])
+def test_two_courses_in_one_cell(text):
+    """실제 화면(2026-12)에 한 칸에 두 과목이 든 곳이 있어 뒤의 과목을 놓쳤음."""
+    t = [head("교시", "월", "화", "수", "목", "금", "토"), row("0교시\n08:10~09:00", "", "", "", "", "", text),
+         row("1교시\n09:10~10:00", "", "", "", "", "", text)]
+    got = S.read_week([t], C)
+    assert {k: S.text(v) for k, v in got.items()} == {
+        "2026211605005": "토 08:10~10:00", "2026211784823": "토 08:10~10:00"}      # 교수명을 강의실로 읽지도 않음
+
+
+def test_unread_lists_only_courses_on_the_page():
+    t = [head("교시", "월", "화", "수", "목", "금"), row("1교시", "자료구조 / 김교수", "영어2 / 모르는교수", "", "", "")]
+    got = S.read_week([t], C)
+    assert list(got) == ["2026211605005"]
+    assert {c.name for c in S.unread([t], C, got)} == {"영어2_01", "영어2_23"}       # 화면에 없는 과목은 안 나옴
+
+
+def test_period_zero():
+    assert S.text(S.parse_when("월0·1")) == "월 08:10~10:00"
+
+
 def test_week_table_uses_printed_clock():
     t = [head("시간", "월", "화", "수", "목", "금"), row("09:00~09:50", "자료구조_05", "", "", "", ""),
          row("10:00~10:50", "자료구조_05", "", "", "", "")]
@@ -144,30 +167,35 @@ def test_real_pages_without_a_timetable_give_nothing(path):
     assert S.read_week(tables, C) == {} and S.read_plan(tables) == []
 
 
-def test_probe_reads_everything_and_keeps_the_page(tmp_path):
+@pytest.mark.parametrize("week", [True, False])
+def test_probe_opens_syllabus_only_when_the_timetable_gives_nothing(tmp_path, week):
     import json
 
     from syncnote.eclass import probe
     from syncnote.eclass.urls import Site
-    pages = {"menu_00252": [[head("과목명", "요일/시간", "강의실"), row("자료구조_05", "화1·2", "공학관 301")]],
-             "menu_00052": [[[cell("강의시간", True), cell("목 5(본관 205)")]]]}
+    timetable = [[head("과목명", "요일/시간"), row("자료구조_05", "화1·2")]] if week else []
+    plan = [[[cell("강의시간", True), cell("목 5(본관 205)")]]]
 
     class Br:
         page = property(lambda s: s)
-        seen = []
+
+        def __init__(self):
+            self.seen = []
 
         def goto(self, url):
-            self.url = url
             self.seen.append(url)
 
         def content(self):
             return "<html>2601057</html>"
 
         def evaluate(self, _js):
-            return json.dumps(next((v for k, v in pages.items() if k in self.url and ("menu_00252" in self.url or C[1].course_id in self.url)), []))
-    rows = [{"course_id": c.course_id, "name": c.name, "professor": c.professor} for c in C[:3]]
-    missing = probe._read_schedule(Br(), Site(), rows, tmp_path, True)
-    assert S.text(rows[0]["meetings"]) == "화 09:10~11:00 공학관 301" and S.text(rows[1]["meetings"]) == "목 13:10~14:00 본관 205"
-    assert missing == ["영어2_23"]
-    assert not any(C[0].course_id in u for u in Br.seen)               # 다 읽은 과목의 화면은 또 열지 않음
+            url = self.seen[-1]
+            return json.dumps(timetable if "menu_00252" in url else plan if "menu_00052" in url else [])
+    br, rows = Br(), [{"course_id": c.course_id, "name": c.name, "professor": c.professor} for c in C[:2]]
+    missing = probe._read_schedule(br, Site(), rows, tmp_path, True)
+    if week:
+        assert S.text(rows[0]["meetings"]) == "화 09:10~11:00" and rows[1]["meetings"] == [] and missing == []
+        assert len(br.seen) == 1
+    else:
+        assert all(S.text(r["meetings"]) == "목 13:10~14:00 본관 205" for r in rows)
     assert "2601057" not in (tmp_path / "05-학습시간표.html").read_text(encoding="utf-8")

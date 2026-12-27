@@ -26,7 +26,7 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KR = "월화수목금토일"
 MAX_PERIOD = 15
 
-# 군산대 교시: 1교시 09:10~10:00, 그다음부터 1시간 간격(학교 수강신청 안내).
+# 군산대 교시: 0교시 08:10~09:00, 1교시 09:10~10:00, 그다음부터 1시간 간격(eClass 학습 시간표에 적힌 값).
 FIRST_PERIOD, PERIOD_LEN = 9 * 60 + 10, 50
 
 
@@ -90,7 +90,7 @@ def _runs(text: str) -> list[tuple[int, int]]:
     nums: set[int] = set()
     for a, b in re.findall(r"(\d{1,2})(?:\s*교시)?(?:\s*[~\-–]\s*(\d{1,2}))?", text):
         lo, hi = int(a), int(b or a)
-        if not 1 <= lo <= hi <= MAX_PERIOD:
+        if not 0 <= lo <= hi <= MAX_PERIOD:
             return []
         nums.update(range(lo, hi + 1))
     out: list[tuple[int, int]] = []
@@ -227,30 +227,43 @@ def _label(text: str) -> str:
     return next((k for k, names in _LABELS.items() if t in names), "")
 
 
-def _same_course(text: str, ids: Sequence[str], courses: Sequence):
-    """칸의 글이나 링크가 가리키는 과목. 둘 이상에 맞으면(분반) 고르지 않음."""
-    by_id = [c for c in courses if c.course_id in ids or c.course_id in re.findall(r"\d{13}", text)]
-    if len({c.course_id for c in by_id}) == 1:
-        return by_id[0]
-    hit: dict[str, tuple[int, object]] = {}
+def _courses_in(text: str, ids: Sequence[str], courses: Sequence) -> list[tuple[object, str]]:
+    """칸에 적힌 과목들과, 과목마다 이름부터 다음 과목 앞까지의 글. 한 칸에 둘 이상 들어 있기도 함.
+    어느 분반인지 모르는 이름은 뺌. eClass 의 칸은 '과목명 / 교수명' 꼴이고 강의실은 없음(2026-12 확인)."""
+    spots: dict[tuple[int, int], list] = {}
     for c in courses:
         name = re.fullmatch(r"(.*?)(?:[_\s(\-]+(\d{2})\)?)?", c.name.strip())
         base = coursematch.squash(name[1])
         if not base:
             continue
-        # 이름 바로 뒤에 다른 글자가 이어지면 다른 과목(자료구조 ↔ 자료구조론)
-        pat = re.compile(r"\W*".join(map(re.escape, base)) + r"(?:[_\s(\-]*(\d{2}))?(?![0-9가-힣A-Za-z])", re.I)
-        for line in text.split("\n"):
-            m = pat.match(line.strip())
-            if m and not (m[1] and name[2] and m[1] != name[2]):
-                hit[c.course_id] = (len(base) + bool(m[1] and name[2]), c)
-    if not hit:
-        return None
-    top = max(n for n, _c in hit.values())
-    best = [c for n, c in hit.values() if n == top]
-    if len(best) > 1:                                       # 분반이 여럿이면 교수명으로
-        best = [c for c in best if c.professor and c.professor in text]
-    return best[0] if len(best) == 1 else None
+        # 이름 앞뒤에 다른 글자가 이어지면 다른 과목(자료구조 ↔ 자료구조론)
+        pat = r"\W*".join(map(re.escape, base)) + r"(?:[_\s(\-]*(\d{2}))?(?![0-9가-힣A-Za-z])"
+        for m in re.finditer(pat, text, re.I):
+            before = text[:m.start()]
+            # 줄바꿈 없이 앞 과목의 교수명에 바로 붙은 것은 받음
+            if before[-1:].isalnum() and not any(x.professor and before.endswith(x.professor) for x in courses):
+                continue
+            if not (m[1] and name[2] and m[1] != name[2]):
+                spots.setdefault(m.span(), []).append(c)
+    picked: list[tuple[int, int]] = []
+    for a, b in sorted(spots, key=lambda x: (x[0] - x[1], x[0])):          # 긴 이름부터, 겹치는 짧은 이름은 버림
+        if all(b <= x or a >= y for x, y in picked):
+            picked.append((a, b))
+    picked.sort()
+    out = []
+    for n, (a, b) in enumerate(picked):
+        part = text[a:picked[n + 1][0] if n + 1 < len(picked) else len(text)]
+        who = spots[a, b]
+        if len(who) > 1:
+            who = [c for c in who if c.course_id in ids] or who
+        if len(who) > 1:                                    # 분반이 여럿이면 교수명으로
+            who = [c for c in who if c.professor and c.professor in part]
+        if len(who) == 1:
+            out.append((who[0], part))
+    if not out:                                             # 이름은 달라도 링크의 과목코드가 하나면 그것
+        code = [c for c in courses if c.course_id in ids or c.course_id in re.findall(r"\d{13}", text)]
+        out = [(code[0], text)] if len(code) == 1 else []
+    return out
 
 
 def _day_columns(row: Sequence[Cell]) -> dict[int, str]:
@@ -268,7 +281,7 @@ def _row_time(cells: Sequence[Cell]) -> tuple[str, str] | None:
     if m := _RANGE.search(joined):
         return _fix(m[1]), _fix(m[2])
     m = re.search(r"(\d{1,2})\s*교시", joined) or re.fullmatch(r"\s*(\d{1,2})\s*", joined)
-    return period(int(m[1])) if m and 1 <= int(m[1]) <= MAX_PERIOD else None
+    return period(int(m[1])) if m and 0 <= int(m[1]) <= MAX_PERIOD else None
 
 
 def _cell_room(text: str, course) -> str:
@@ -293,8 +306,8 @@ def _from_week(g: Grid, courses) -> dict[str, list[Meeting]]:
             if at is None:
                 continue
             for i, day in days.items():
-                if i < len(line) and line[i].text and (c := _same_course(line[i].text, line[i].ids, courses)):
-                    out.setdefault(c.course_id, []).append(Meeting(day, *at, _cell_room(line[i].text, c)))
+                for c, part in _courses_in(line[i].text, line[i].ids, courses) if i < len(line) else ():
+                    out.setdefault(c.course_id, []).append(Meeting(day, *at, _cell_room(part, c)))
         break
     return out
 
@@ -311,9 +324,9 @@ def _from_list(g: Grid, courses) -> dict[str, list[Meeting]]:
         for line in g[top + 1:]:
             get = lambda k: line[col[k]].text.replace("\n", " ") if k in col and col[k] < len(line) else ""  # noqa: B023, E731
             ids = tuple(i for c in line for i in c.ids)
-            c = _same_course("\n".join(filter(None, (get("name"), get("code")))), ids, courses)
-            if c is not None:
-                out.setdefault(c.course_id, []).extend(
+            who = _courses_in("\n".join(filter(None, (get("name"), get("code"), get("professor")))), ids, courses)
+            if len(who) == 1:
+                out.setdefault(who[0][0].course_id, []).extend(
                     parse_when(f"{get('day')} {get('when')}".strip(), re.sub(r"\s+", " ", get("room")).strip()[:40]))
         break
     return out
@@ -327,6 +340,13 @@ def read_week(tables: Iterable, courses: Sequence) -> dict[str, list[Meeting]]:
         for cid, ms in (_from_week(g, courses) or _from_list(g, courses)).items():
             out.setdefault(cid, []).extend(ms)
     return {cid: t for cid, ms in out.items() if (t := tidy(ms))}
+
+
+def unread(tables: Iterable, courses: Sequence, found: dict) -> list:
+    """시간표 화면에 이름이 있는데 시간을 못 읽은 과목. 화면에 아예 없는 과목(정해진 시간이 없는 수업)은 뺌."""
+    page = coursematch.squash(" ".join(str(c.get("t") or "") for rows in tables or [] for row in rows for c in row))
+    return [c for c in courses if c.course_id not in found
+            and coursematch.squash(re.sub(r"[_\s(\-]+\d{2}\)?$", "", c.name.strip())) in page]
 
 
 def read_plan(tables: Iterable) -> list[Meeting]:

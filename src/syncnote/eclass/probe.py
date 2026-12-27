@@ -98,7 +98,8 @@ def _remember_catalog(state_dir: Path, term: str, courses: list[dict]) -> None:
 
 
 def _read_schedule(br, site: Site, courses: list[dict], out_dir: Path, do_redact: bool) -> list[str]:
-    """요일·시각·강의실. 학습 시간표 화면 → 못 찾은 과목만 수업 계획서. 돌려주는 값 = 못 읽은 과목명.
+    """요일·시각·강의실. 돌려주는 값 = 시간표 화면에 있는데 못 읽은 과목명.
+    시간표 화면에서 하나도 못 읽었을 때만 과목마다 수업 계획서를 엽니다(보통은 거기에 시간도 강의실도 없음).
     화면 원본을 남겨 두어, 모양이 달라 못 읽을 때 그 파일로 고칠 수 있게 합니다."""
     from types import SimpleNamespace
 
@@ -109,16 +110,18 @@ def _read_schedule(br, site: Site, courses: list[dict], out_dir: Path, do_redact
         return []
     rows = [SimpleNamespace(course_id=c["course_id"], name=_clean(c["name"]), professor=c["professor"]) for c in courses]
     found: dict = {}
+    tables: list = []
     try:
         br.goto(site.base_url.rstrip("/") + ACCOUNT_MENUS[0][1])
         _write(out_dir / "05-학습시간표.html", br.page.content(), do_redact)
-        found = schedule.read_week(_eval_json(br.page, schedule.TABLES_JS), rows)
+        tables = _eval_json(br.page, schedule.TABLES_JS)
+        found = schedule.read_week(tables, rows)
     except Exception as exc:  # noqa: BLE001
         log.warning("학습 시간표를 읽지 못했습니다(탐색은 계속): %s", exc)
     for c in courses:
         cid = c["course_id"]
         c["meetings"] = found.get(cid, [])
-        if c["meetings"] and all(m.room for m in c["meetings"]):
+        if found:
             continue
         for key in ("syllabus", "course_info"):
             try:
@@ -131,7 +134,7 @@ def _read_schedule(br, site: Site, courses: list[dict], out_dir: Path, do_redact
             c["meetings"] = schedule.with_rooms(c["meetings"], got)
             if got:
                 break
-    return [_clean(c["name"]) for c in courses if not c["meetings"]]
+    return [r.name for r in schedule.unread(tables, rows, found)] if found else [r.name for r in rows]
 
 
 def run(    site: Site,
@@ -202,7 +205,10 @@ def run(    site: Site,
         if catalog_dir is not None and courses:
             missing = _read_schedule(br, site, courses, out_dir, do_redact)
             _remember_catalog(catalog_dir, term, courses)
-            print(f"수업 시간을 읽은 과목 {len(courses) - len(missing)}/{len(courses)}개", flush=True)
+            got = sum(bool(c.get("meetings")) for c in courses)
+            print(f"수업 시간을 읽은 과목 {got}/{len(courses)}개"
+                  + (f" · 시간표에 있는데 못 읽음 {len(missing)}개" if missing else " · 나머지는 eClass 시간표에 없음" if got < len(courses) else ""),
+                  flush=True)
             if missing:
                 report["notes"].append("수업 시간을 못 읽은 과목: " + ", ".join(missing)
                                        + " — 이 폴더의 05-학습시간표.html 을 보고 schedule.py 를 고치세요.")
