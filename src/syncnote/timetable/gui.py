@@ -722,13 +722,15 @@ class CourseEditor:
 # ---------------------------------------------------------------------------
 def _style_calendar(cal: QCalendarWidget) -> None:
     """Qt 가 순색 빨강으로 그리는 주말을 옅은 글자로(붉은색은 오류에만). 나머지 모양은 qt_base.qss."""
-    head, off = QTextCharFormat(), QTextCharFormat()
-    head.setBackground(qt_theme.color("raised"))
-    head.setForeground(qt_theme.color("text-2"))
-    off.setForeground(qt_theme.color("text-2"))
-    cal.setHeaderTextFormat(head)
-    for d in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):
-        cal.setWeekdayTextFormat(d, off)
+    def paint() -> None:
+        head, off = QTextCharFormat(), QTextCharFormat()
+        head.setBackground(qt_theme.color("raised"))
+        head.setForeground(qt_theme.color("text-2"))
+        off.setForeground(qt_theme.color("text-2"))
+        cal.setHeaderTextFormat(head)
+        for d in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):
+            cal.setWeekdayTextFormat(d, off)
+    qt_theme.follow(cal, paint)
     cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
 
 
@@ -888,6 +890,7 @@ class SaveSummary(QDialog):
         # 같이 끊습니다(람다면 닫히는 중에 지워진 undo 스택을 건드림).
         win.undo.indexChanged.connect(self._on_undo)
         win.undo.cleanChanged.connect(self._on_undo)
+        qt_theme.changed.connect(self._on_undo)        # 쉬는 회차의 옅은 글자색
         self.htable.itemSelectionChanged.connect(self._update_buttons)
 
     def _preferred_size(self) -> QSize:

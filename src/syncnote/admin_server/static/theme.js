@@ -13,6 +13,7 @@ function apply(){
 }
 apply();
 sys.addEventListener("change",apply);
+addEventListener("pageshow",apply);      // 뒤로 가기로 되살린 화면: 그사이 기기 설정이 바뀌었을 수 있음
 addEventListener("storage",e=>{if(e.key===KEY||e.key===null){now=saved();apply()}});      // 다른 탭에서 바꿈
 document.addEventListener("DOMContentLoaded",()=>{
   const box=document.createElement("div"),t=document.createElement("span"),g=document.createElement("div"),main=document.querySelector("main");

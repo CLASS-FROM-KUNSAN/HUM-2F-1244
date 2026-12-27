@@ -10,6 +10,8 @@ import hashlib
 import html
 from pathlib import Path
 
+from ..webcss import tokens_css
+
 _STATIC = Path(__file__).resolve().parents[1] / "admin_server" / "static"
 
 
@@ -17,7 +19,7 @@ def _static(name: str) -> str:
     return (_STATIC / name).read_text(encoding="utf-8")       # 줄바꿈이 \r\n 이어도 \n 으로 읽어 CSP 해시가 맞음
 
 
-CSS = _static("tokens.css") + _static("ui.css") + """
+CSS = tokens_css() + _static("ui.css") + """
 audio{display:block;width:100%}
 .screen{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:var(--r-l);background:var(--shade)}
 form.note{display:grid}

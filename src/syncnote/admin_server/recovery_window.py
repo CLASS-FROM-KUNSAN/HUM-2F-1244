@@ -90,7 +90,7 @@ def _frame(dialog, title: str, hint: str):
     from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
     from .. import qt_theme
-    dialog.setStyleSheet(qt_theme.recolor(STYLE))
+    qt_theme.follow(dialog, lambda: dialog.setStyleSheet(qt_theme.recolor(STYLE)))
     dialog.setWindowTitle("관리 서버 보안 질문")
     dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)     # 검은 창 뒤에 숨지 않게
     outer = QVBoxLayout(dialog)

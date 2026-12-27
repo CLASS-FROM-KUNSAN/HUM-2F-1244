@@ -210,3 +210,47 @@ def test_settings_titles_are_words():
     assert secs["admin_server"].title.startswith("상시 관리 서버") and secs["alfred"].title.startswith("Alfred 카메라")
     assert _plain("뒤부터 **1분마다** 합니다") == "뒤부터 1분마다 합니다"
     assert _plain("**/a, **/b") == "**/a, **/b"
+
+
+def test_windows_already_open_follow_the_device(app, monkeypatch, tmp_path):
+    """켜 둔 채로 Windows 가 라이트 → 다크로 바뀌면: 색을 직접 넣은 곳(보안 질문 창·달력·선택 상자)까지."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QCalendarWidget
+
+    from syncnote.admin_server import recovery_window
+    from syncnote.alfred import admin_gui as a
+    from syncnote.timetable import gui
+    device = {"dark": False}
+    monkeypatch.setattr(T, "_system_dark", lambda _a: device["dark"])
+    monkeypatch.setattr(a, "_load_config", lambda cp: (SimpleNamespace(expect_account="", expect_device="", owner="o", repo="r"),
+                                                       tmp_path / "s.json", "o/r", "c", str(tmp_path)))
+    monkeypatch.setattr(a, "required_missing", lambda ac: [])
+    T.set_mode("auto")
+    ask, cal = recovery_window.make_answer(["하나?"]), QCalendarWidget()
+    gui._style_calendar(cal)
+    _app, w = a.build_window(None)
+    sunday = lambda: cal.weekdayTextFormat(Qt.DayOfWeek.Sunday).foreground().color().name()  # noqa: E731
+    light, dark = T.TOKENS["light"], T.TOKENS["dark"]
+    assert light["bg"] in ask.styleSheet() and sunday() == light["text-2"]
+    device["dark"] = True
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)       # Windows 가 바뀌면 Qt 가 내는 신호
+    assert dark["bg"] in ask.styleSheet() and light["bg"] not in ask.styleSheet()
+    assert sunday() == dark["text-2"] and dark["bg"] in w.ui.styleSheet()
+    T.set_mode("light")
+    assert w.ui.findChild(object, "theme_box").currentText() == "라이트"
+    device["dark"] = False
+    device["dark"] = True
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert T.color("bg").name() == light["bg"], "직접 고른 모드는 기기 설정보다 우선"
+
+
+def test_followers_die_with_their_window(app):
+    import shiboken6
+    from PySide6.QtWidgets import QWidget
+    seen, w = [], QWidget()
+    T.follow(w, lambda: seen.append(1))
+    shiboken6.delete(w)
+    T.set_mode("dark")
+    assert seen == [1]

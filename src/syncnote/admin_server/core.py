@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from ..logging_setup import get as get_logger
+from ..webcss import tokens_css
 from . import alarm as AL
 from . import apps, checks, errors, limits, owner_token, tcptable, web
 from .audit import Audit
@@ -329,6 +330,8 @@ def _open(path: str) -> Reply:
     if path == "/":
         return Reply(200, (STATIC / "gate.html").read_bytes(), _HTML)
     name = path[len("/static/"):]
+    if name == "tokens.css":
+        return Reply(200, tokens_css().encode("utf-8"), _CSS)      # 기기의 라이트·다크 규칙을 덧붙여
     return Reply(200, (STATIC / name).read_bytes(), STATIC_FILES[name])
 
 
