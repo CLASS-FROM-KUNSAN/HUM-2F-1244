@@ -189,6 +189,24 @@ def no_wheel(widget: QWidget) -> QWidget:
     return widget
 
 
+class _Follower(QObject):
+    """widget 이 사라지면 같이 사라져 연결도 끊김(람다를 바로 이으면 지워진 창을 건드림)."""
+
+    def __init__(self, widget: QWidget, fn) -> None:
+        super().__init__(widget)
+        self.fn = fn
+        changed.connect(self.go)
+
+    def go(self) -> None:
+        self.fn()
+
+
+def follow(widget: QWidget, fn) -> None:
+    """지금 한 번, 그리고 화면 모드나 기기 설정이 바뀔 때마다 fn(). 색을 직접 넣은 곳에."""
+    fn()
+    widget._syncnote_follow = _Follower(widget, fn)
+
+
 def mark(widget: QWidget, name: str, value: str) -> QWidget:
     """role · tone · note 같은 속성을 주고 모양을 다시 입힘."""
     if widget.property(name) != value:

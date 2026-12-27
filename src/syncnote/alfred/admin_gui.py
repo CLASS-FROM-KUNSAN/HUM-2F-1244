@@ -327,6 +327,7 @@ def build_window(config_path: str | None = None):  # noqa: C901, PLR0915
 
         def _paint(self) -> None:
             self.ui.setStyleSheet(qt_theme.recolor(self.dark_qss))
+            self.ui.findChild(QComboBox, "theme_box").setCurrentIndex(list(qt_theme.MODES).index(qt_theme.mode()))
 
         # -- 상태/로그 ----------------------------------------------------
         def append(self, text: str) -> None:
