@@ -17,8 +17,6 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
-from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -195,15 +193,6 @@ class Option:
         return self.entry.label + (f" · 일치 {self.score:.0%}" if self.score is not None else "")
 
 
-def likeness(text: str, name: str) -> float:
-    """일치율 ∈ [0,1]. coursematch.ratio 그대로 쓰되, '짧은 글이 긴 이름에 들어 있음' 점수는 글자(음절)가 반 넘게
-    실제로 있을 때만 줌. 자모로만 보면 이름이 긴 과목은 무엇을 적어도 90% 가 나와 엉뚱하게 제안됐음."""
-    a, b = ("".join(ch for ch in unicodedata.normalize("NFKC", x).casefold() if ch.isalnum()) for x in (text, name))
-    if a and sum((Counter(a) & Counter(b)).values()) * 2 > len(a):
-        return coursematch.ratio(text, name)
-    return coursematch._dice(coursematch.normalize(text), coursematch.normalize(name))
-
-
 def rank(text: str, entries: Iterable[Entry]) -> list[Option]:
     """적은 글(이름 또는 과목코드)과 가까운 차례. 일치율 → 글이 그대로 들어 있는 것 → 최근 학기."""
     want = "".join(text.split()).casefold()
@@ -211,7 +200,7 @@ def rank(text: str, entries: Iterable[Entry]) -> list[Option]:
     def one(e: Entry) -> tuple[float, bool]:
         if want and want == e.id.casefold():
             return 1.0, True
-        return likeness(text, e.name), want in "".join(e.name.split()).casefold()
+        return coursematch.ratio(text, e.name), want in "".join(e.name.split()).casefold()
     scored = [(*one(e), e) for e in _newest(entries)]
     scored.sort(key=lambda t: (-t[0], not t[1]))            # 안정 정렬이라 같은 점수는 최근 학기가 앞
     return [Option(e, score) for score, _in, e in scored]
@@ -290,8 +279,10 @@ def judge(name: str, course_id: str, entries: list[Entry]) -> Verdict:
     if own is not None:
         if own.name.strip() == name:
             return Verdict("linked", "ok", f"✔ 연결됨: {own.label}")
-        same = likeness(name, own.name) if name else 0.0
-        if not name or same >= coursematch.DEFAULT_THRESHOLD:
+        same = coursematch.ratio(name, own.name) if name else 0.0
+        other = suggest(name, entries)                     # 이름은 다른 과목과 확실히 더 맞는가
+        if not name or same >= coursematch.DEFAULT_THRESHOLD and not (
+                other.entry is not None and other.entry.name != own.name and other.score - same >= coursematch.DEFAULT_MARGIN):
             return Verdict("renamed", "", f"이 코드의 과목: {own.label}" + (f" · 일치 {same:.0%}" if name else ""), own, own.id)
         note = f"⚠ 이 코드는 다른 과목 것입니다({own.name}). "
     elif cid:

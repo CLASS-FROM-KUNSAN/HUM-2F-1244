@@ -131,6 +131,8 @@ def test_judge():
     assert v.state == "renamed" and v.apply.id == "A2" and "일치" in v.text
     v = j("자료구조", "B2", TERMS)                                      # 다른 과목의 코드
     assert (v.state, v.tone, v.apply.id) == ("mismatch", "warn", "A2") and "영어2" in v.text
+    near = [C.Entry("K", "경영학원론", "2026-2"), C.Entry("E", "경제학원론", "2026-2")]
+    assert (j("경제학원론", "K", near).state, j("경제학원론", "K", near).apply.id) == ("mismatch", "E")   # 비슷해도 다른 과목
     v = j("자료구조", "ZZ", TERMS)
     assert v.text.startswith("목록에 없는 코드") and v.as_dict()["apply"] == {"name": "자료구조", "course_id": "A2"}
     assert j("양자역학", "", TERMS).state == "unknown"

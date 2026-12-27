@@ -90,6 +90,42 @@ def test_filter_fallback_still_honours_exclude():
     assert ids == ["C001", "C003", "C004"]
 
 
+LONG = "인공지능융합학과 캡스톤디자인 실습과 응용"
+
+
+def _filter_names(include, names):
+    from types import SimpleNamespace
+
+    from syncnote.eclass.crawler import Course, Crawler, Stats
+    courses = [Course(f"X{i}", n) for i, n in enumerate(names)]
+    return [c.name for c in Crawler.filter_courses(SimpleNamespace(stats=Stats()), courses, list(include), [])]
+
+
+def test_filter_does_not_pick_a_long_name_for_anything():
+    names = [LONG, "영어2", "경영학원론"]
+    for typed in ("영어회화", "직접 쓴 과목", "경제학원론", "일반화학"):
+        assert _filter_names([typed], names) == names, typed          # 엉뚱한 하나 대신 전 과목
+    assert _filter_names(["캡스톤 디자인"], names) == [LONG]            # 실제로 들어 있으면 고름
+
+
+def test_one_different_word_is_another_course():
+    for a, b in (("일반물리학실험1", "일반물리학실험2"), ("프로그래밍실습1", "프로그래밍실습2"), ("영어1", "영어2"),
+                 ("C프로그래밍실습", "Java프로그래밍실습"), ("일반물리학", "일반생물학"),
+                 ("현대영문학의이해", "현대국문학의이해"), ("통계학개론", "교육학개론")):
+        assert cm.ratio(a, b) < cm.AUTO_THRESHOLD, (a, b)
+
+
+def test_small_mistakes_are_still_found():
+    for typed, name in (("자료 구조 알고리즘", "자료구조및알고리즘"), ("컴퓨터네트웍크", "컴퓨터네트워크"),
+                        ("Web Programming", "WebProgramming"), ("입문 파이썬", "파이썬입문")):
+        assert cm.ratio(typed, name) >= cm.AUTO_THRESHOLD, (typed, name)
+
+
+def test_filter_takes_every_section_of_the_same_course():
+    """이름이 같은 분반이 둘이면, 띄어쓰기를 달리 적어도 둘 다 받음."""
+    assert _filter_names(["자료 구조"], ["자료구조", "자료구조", "영어2"]) == ["자료구조", "자료구조"]
+
+
 def test_workflow_passes_courses_only_through_env():
     """입력값을 run 스크립트에 ${{ }} 로 끼우면 셸 주입이 됩니다."""
     from pathlib import Path

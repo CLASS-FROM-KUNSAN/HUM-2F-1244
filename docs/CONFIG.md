@@ -181,6 +181,9 @@ REM 또는: python -m syncnote timetable edit [-c config.toml]
     있지 않아 `secrets set eclass` 안내가 나오면, 편집기가 probe 를 닫고
     `scripts\set_password.bat 1` 을 새 콘솔 창으로 엽니다. 거기에 비밀번호를 넣고 창을
     닫으면 probe 를 다시 돌려 목록을 받습니다(두 번째도 비밀번호를 달라고 하면 멈추고 알림).
+  - 수집할 과목을 이름으로 적었을 때(`eclass.courses`)도 같은 일치율을 씁니다. 다만 사람이 보지 않고 고르므로
+    85% 이상일 때만 고르고, 똑같이 비슷한 분반은 모두 받습니다. 맞는 과목이 없으면 전 과목을 받습니다.
+    과목코드로 적으면 이름과 상관없이 그 과목만 받습니다.
   - 받은 목록은 `<data_dir>/state/eclass_courses.json` 에 남습니다(과목코드·과목명·학기만,
     교수 이름은 남기지 않음). `eclass sync`·`eclass probe` 둘 다 이 파일을 갱신합니다.  - 과목코드가 있으면 녹화 파일이 어느 과목인지 이름이 조금 달라도 정확히 판정됩니다.
 
