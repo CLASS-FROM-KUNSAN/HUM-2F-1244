@@ -86,7 +86,7 @@ label,legend{font-size:var(--fs-s);color:var(--text-2);padding:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
 input{width:100%;height:var(--tap);padding:0 var(--s3);border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--inset);color:var(--text);font:inherit}
 /* iPhone 은 날짜·시각 칸을 자기 모양으로 그리면서 안쪽 여백만큼 더 넓히고 글자를 가운데 둠 → 다른 칸과 같은 모양으로 */
-input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:flex;align-items:center;min-width:0;max-width:100%}      /* Safari 는 이 칸을 flex 로 세로 가운데에 맞춤. block 으로 바꾸면 글자가 위로 붙음 */
 input::-webkit-date-and-time-value{margin:0;text-align:left}
 input[aria-invalid=true]{border-color:var(--bad-line)}
 input::placeholder{color:var(--text-off)}
