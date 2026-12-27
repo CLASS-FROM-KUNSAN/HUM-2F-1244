@@ -37,11 +37,12 @@ class Entry:
     source: str = ""  # "eclass" | "config" | "folder"
     professor: str = ""
     meetings: tuple[schedule.Meeting, ...] = ()
+    note: str = ""      # '집중강의(야외) · 매주 하는 수업이 아님'
 
     @property
     def info(self) -> str:
         """'김교수 · 화 14:10~16:00 공학관 301'. 모르면 빈 글."""
-        return " · ".join(filter(None, (self.professor, schedule.text(self.meetings))))
+        return " · ".join(filter(None, (self.professor, schedule.text(self.meetings), self.note)))
 
     @property
     def label(self) -> str:
@@ -61,7 +62,7 @@ def save(state_dir: Path, term: str, courses: Iterable) -> Path:
 
     courses 는 course_id·name 속성을 가진 것(crawler.Course)이면 됩니다.
     open_type · professor · meetings 가 있으면 같이 남깁니다. 이번에 수업 시간을 못 읽은
-    과목은 지난번에 읽은 것을 그대로 둡니다.
+    과목(meetings 가 None)은 지난번에 읽은 것을 그대로 둡니다. 빈 목록은 '매주 하는 수업이 없음' 입니다.
     """
     path = Path(state_dir) / FILE_NAME
     data = _read_raw(path)
@@ -83,11 +84,15 @@ def save(state_dir: Path, term: str, courses: Iterable) -> Path:
         if keep:
             was = before.get(cid, {})
             professor = str(getattr(c, "professor", "") or "").strip() or was.get("professor", "")
-            meetings = [m.as_dict() for m in getattr(c, "meetings", ()) or ()] or was.get("meetings", [])
+            got = getattr(c, "meetings", None)
+            meetings, note = (was.get("meetings", []), was.get("note", "")) if got is None \
+                else ([m.as_dict() for m in got], str(getattr(c, "note", "") or ""))
             if professor:
                 row["professor"] = professor
             if meetings:
                 row["meetings"] = meetings
+            if note:
+                row["note"] = note
         rows.append(row)
     data.setdefault("terms", {})[str(term)] = {
         "seen_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -127,7 +132,8 @@ def load(state_dir: Path) -> list[Entry]:
             if isinstance(row, dict) and str(row.get("id", "")).strip():
                 out.append(Entry(str(row["id"]).strip(), str(row.get("name", "")).strip(),
                                  str(term), "eclass", str(row.get("professor", "") or "").strip(),
-                                 tuple(m for x in row.get("meetings") or [] if (m := schedule.from_dict(x)))))
+                                 tuple(m for x in row.get("meetings") or [] if (m := schedule.from_dict(x))),
+                                 str(row.get("note", "") or "")))
     return out
 
 

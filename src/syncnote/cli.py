@@ -696,6 +696,7 @@ def cmd_eclass_probe(args) -> int:
         include_risky=False,
         catalog_dir=layout.state,           # 시간표 편집기가 과목코드를 채우는 데 씀
         term=_term_label(),
+        use_handbook=bool(cfg.get("eclass.handbook", True)),
     )
     return 0
 
@@ -738,6 +739,7 @@ def cmd_eclass_sync(args) -> int:
             message_boxes=cfg.get("eclass.message_boxes", ["RECEIVE"]),
             screenshots=bool(cfg.get("eclass.screenshots", True)),
             capture_html=bool(cfg.get("eclass.capture_html", True)),
+            use_handbook=bool(cfg.get("eclass.handbook", True)),
         )
         # Actions 등에서 SYNCNOTE_ECLASS_COURSES 를 주면 config 보다 우선
         # (콤마·세미콜론·줄바꿈 구분, 띄어쓰기·음절 순서 무관 퍼지 매칭).

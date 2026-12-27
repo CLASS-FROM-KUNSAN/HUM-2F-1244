@@ -72,6 +72,8 @@ DEFAULTS: dict[str, Any] = {
         "request_delay_sec": 1.0,
         "courses": [],
         "exclude_courses": [],
+        # 요일·시각·강의실을 학교 홈페이지의 공개 수강편람에서 읽음(로그인 없음).
+        "handbook": True,
         "menus": {
             "curriculum": True,
             "lecture_list": True,

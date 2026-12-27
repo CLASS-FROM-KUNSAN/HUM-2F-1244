@@ -117,11 +117,15 @@ def test_rooms_from_plan_only_fill_gaps():
 def test_catalog_keeps_schedule_when_a_later_read_fails(tmp_path, monkeypatch):
     c = NS(course_id="A", name="자료구조", professor="김교수", meetings=S.parse_when("화1·2(공학관 301)"))
     catalog.save(tmp_path, "2026-2", [c])
-    c.meetings = []
+    c.meetings = None                                     # 이번에는 모름
     catalog.save(tmp_path, "2026-2", [c])
     e = catalog.load(tmp_path)[0]
     assert e.info == "김교수 · 화 09:10~11:00 공학관 301"
     assert e.info in catalog.judge("자료구조", "A", [e]).text
+    c.meetings, c.note = [], "집중강의(야외) · 매주 하는 수업이 아님"          # 매주 하는 수업이 없는 것을 알게 됨
+    catalog.save(tmp_path, "2026-2", [c])
+    e = catalog.load(tmp_path)[0]
+    assert e.meetings == () and e.info.endswith("매주 하는 수업이 아님")
 
 
 def test_nothing_personal_is_stored_on_github_actions(tmp_path, monkeypatch):
@@ -202,9 +206,9 @@ def test_probe_opens_syllabus_only_when_the_timetable_gives_nothing(tmp_path, we
             url = self.seen[-1]
             return json.dumps(timetable if "menu_00252" in url else plan if "menu_00052" in url else [])
     br, rows = Br(), [{"course_id": c.course_id, "name": c.name, "professor": c.professor} for c in C[:2]]
-    missing = probe._read_schedule(br, Site(), rows, tmp_path, True)
+    told = probe._read_schedule(br, Site(), rows, tmp_path, True)
     if week:
-        assert S.text(rows[0]["meetings"]) == "화 09:10~11:00" and rows[1]["meetings"] == [] and missing == []
+        assert S.text(rows[0]["meetings"]) == "화 09:10~11:00" and rows[1]["meetings"] is None and told["unread"] == []
         assert len(br.seen) == 1
     else:
         assert all(S.text(r["meetings"]) == "목 13:10~14:00 본관 205" for r in rows)

@@ -35,7 +35,7 @@ from ..paths import (
     unique_path,
 )
 from ..state import Store, sha256_file, sha256_text
-from . import anon, filedown, schedule, singlefile, snapshot
+from . import anon, filedown, handbook, schedule, singlefile, snapshot
 from .browser import EclassBrowser
 from .urls import MENU_LABELS, MENU_LINK_TEXTS, RISKY_MENUS, Site
 
@@ -163,7 +163,8 @@ class Course:
     name: str
     professor: str = ""
     open_type: str = "normal"
-    meetings: list[schedule.Meeting] = field(default_factory=list)      # 요일·시각·강의실
+    meetings: list[schedule.Meeting] | None = None      # 요일·시각·강의실. None = 모름, [] = 매주 하는 수업이 없음
+    note: str = ""
 
     @property
     def slug(self) -> str:
@@ -332,7 +333,9 @@ class Crawler:
         message_boxes: Iterable[str] = ("RECEIVE",),
         screenshots: bool = True,
         capture_html: bool = True,
+        use_handbook: bool = True,
     ) -> None:
+        self.use_handbook = bool(use_handbook)
         self.br = browser
         self.screenshots = bool(screenshots)
         self.capture_html = bool(capture_html)
@@ -2248,9 +2251,15 @@ class Crawler:
                 self.store.save()
 
     def read_schedule(self, courses: list[Course]) -> None:
-        """학습 시간표 화면에서 과목마다 요일·시각·강의실을 채움. 못 읽으면 비워 둠(수집은 계속).
-        화면에 뜬 내용은 로그에 적지 않습니다."""
+        """과목마다 요일·시각·강의실. 공개 수강편람(강의실 있음) → 거기 없는 과목만 eClass 학습 시간표.
+        못 읽으면 모름으로 둠(수집은 계속). 읽은 내용은 로그에 적지 않습니다."""
         if not courses or not schedule.allowed():
+            return
+        if self.use_handbook:
+            for cid, f in handbook.lookup([c.course_id for c in courses], self.layout.state).items():
+                c = next(c for c in courses if c.course_id == cid)
+                c.meetings, c.note = f.meetings, f.note
+        if all(c.meetings is not None for c in courses):
             return
         try:
             self.br.goto(self.site.base_url.rstrip("/") + ACCOUNT_MENUS[0][1])
@@ -2259,18 +2268,20 @@ class Crawler:
             log.warning("학습 시간표를 읽지 못했습니다(수집은 계속): %s", type(exc).__name__)
             return
         for c in courses:
-            c.meetings = found.get(c.course_id, c.meetings)
+            if c.meetings is None:
+                c.meetings = found.get(c.course_id)
 
     def read_plan(self, course: Course) -> None:
         """지금 열린 수업 계획서·과목 정보 화면에서. 학습 시간표에 없던 것만 채움."""
-        if not schedule.allowed() or (course.meetings and all(m.room for m in course.meetings)):
+        if not schedule.allowed() or course.note or (course.meetings and all(m.room for m in course.meetings)):
             return
         try:
             got = schedule.read_plan(_eval_json(self.br.page, schedule.TABLES_JS))
         except Exception as exc:  # noqa: BLE001
             log.debug("수업 계획서에서 시간을 읽지 못함: %s", type(exc).__name__)
             return
-        course.meetings = schedule.with_rooms(course.meetings, got)
+        if got:
+            course.meetings = schedule.with_rooms(course.meetings or [], got)
 
     def _remember_catalog(self, courses: list[Course]) -> None:
         """시간표 편집기가 네트워크 없이 과목코드를 채울 수 있게 목록을 남김.
