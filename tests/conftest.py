@@ -186,7 +186,24 @@ def _no_real_incident_reports(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _not_on_github_actions(monkeypatch):
+    """CI(GitHub Actions)도 GITHUB_ACTIONS=true 라, eclass.schedule.allowed() 가 늘 '저장 안 함' 이 되어
+    교수명·수업 시간 시험이 CI 에서만 실패했음. 기본은 PC 처럼 두고, Actions 동작을 시험하는 테스트가 직접 켭니다."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_vault_keyring(monkeypatch):
     """암호 컨테이너 키링 백업(vault.py)이 테스트에서 실제 Windows 자격 증명 관리자에 쓰지 않게.
     키링 동작을 시험하는 테스트는 vault._kr 를 가짜 키링으로 바꿉니다."""
     monkeypatch.setenv("SYNCNOTE_VAULT_KEYRING", "0")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_handbook(monkeypatch):
+    """테스트가 학교 홈페이지에 접속하지 않게. 수강편람 시험은 get 을 직접 넣습니다."""
+    from syncnote.eclass import handbook
+
+    def refuse(*_a, **_k):
+        raise handbook.HandbookError("시험에서는 접속하지 않음")
+    monkeypatch.setattr(handbook, "_get", refuse)

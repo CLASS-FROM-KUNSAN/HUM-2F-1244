@@ -433,6 +433,15 @@ def _doctor(args, rep: dict) -> int:
                                 "detail": f"{st.describe()} — {fix}"})
             ok = False
 
+    # 관리 서버 — 안 떠 있거나 링크를 못 올려도 아무 표시가 없었음
+    from .admin_server import link as _link
+
+    if bool(cfg.get("admin_server.enabled", True)):
+        print("\n  관리 서버")
+        for mark, name, detail in _link.report(cfg, layout.state):
+            print(f"    [{mark}] {name:<16} {detail}")
+            section("관리 서버").append({"mark": mark, "name": name, "detail": detail})
+
     # git · gh — 필수(자동 업데이트, 오류 이슈 보고)
     import shutil as _shutil
 
@@ -696,6 +705,7 @@ def cmd_eclass_probe(args) -> int:
         include_risky=False,
         catalog_dir=layout.state,           # 시간표 편집기가 과목코드를 채우는 데 씀
         term=_term_label(),
+        use_handbook=bool(cfg.get("eclass.handbook", True)),
     )
     return 0
 
@@ -738,6 +748,7 @@ def cmd_eclass_sync(args) -> int:
             message_boxes=cfg.get("eclass.message_boxes", ["RECEIVE"]),
             screenshots=bool(cfg.get("eclass.screenshots", True)),
             capture_html=bool(cfg.get("eclass.capture_html", True)),
+            use_handbook=bool(cfg.get("eclass.handbook", True)),
         )
         # Actions 등에서 SYNCNOTE_ECLASS_COURSES 를 주면 config 보다 우선
         # (콤마·세미콜론·줄바꿈 구분, 띄어쓰기·음절 순서 무관 퍼지 매칭).

@@ -170,27 +170,37 @@ def _update(repo, state_dir, remote, branch, install_requirements, restart_tasks
     # git 이 지워졌으면 조용히 복구(MinGit)해서 그걸로 돕니다 — 자동 업데이트가 멈추지 않게.
     resolve_git(repo, data_dir=(Path(state_dir).parent if state_dir is not None else None))
     old = _head(repo)
+    # 가져오기 전의 원격 추적 위치. 원격 기록이 다시 쓰였는지(강제 푸시) 알아보는 데 씀.
+    seen = git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{branch}").stdout.strip()
     fetch = git(repo, "fetch", "--quiet", remote, branch)
     if fetch.returncode != 0:
         return Result("failed", "가져오기 실패: " + (fetch.stderr or fetch.stdout).strip()[-300:], old=old)
     behind = git(repo, "merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD")
     if behind.returncode == 0:
         return Result("up_to_date", "이미 최신입니다", old=old, new=old)
+    rewritten = bool(seen) and git(repo, "merge-base", "--is-ancestor", seen, "FETCH_HEAD").returncode != 0
     if dry_run:
         incoming = git(repo, "log", "--oneline", "HEAD..FETCH_HEAD").stdout.strip().splitlines()
-        return Result("skipped", f"받을 커밋 {len(incoming)}개(--dry-run 이라 받지 않음)", old=old)
+        return Result("skipped", f"받을 커밋 {len(incoming)}개(--dry-run 이라 받지 않음)"
+                      + (" · 원격 기록이 다시 쓰임" if rewritten else ""), old=old)
     ensure_identity(repo)
-    pull = git(repo, "pull", "--no-rebase", "--no-edit", remote, branch, timeout=300)
-    if pull.returncode != 0:
-        # 충돌·로컬 변경과 겹침: 하던 병합을 되돌려 폴더를 원래대로
-        if (repo / ".git" / "MERGE_HEAD").exists():
-            git(repo, "merge", "--abort")
-        return Result("failed", "받기 실패(되돌림): " + (pull.stderr or pull.stdout).strip()[-400:],
-                      old=old, new=_head(repo))
+    if rewritten:
+        note = _follow_rewrite(repo, seen)
+        if note.startswith("실패"):
+            return Result("failed", note, old=old, new=_head(repo))
+    else:
+        note = ""
+        pull = git(repo, "pull", "--no-rebase", "--no-edit", remote, branch, timeout=300)
+        if pull.returncode != 0:
+            # 충돌·로컬 변경과 겹침: 하던 병합을 되돌려 폴더를 원래대로
+            if (repo / ".git" / "MERGE_HEAD").exists():
+                git(repo, "merge", "--abort")
+            return Result("failed", "받기 실패(되돌림): " + (pull.stderr or pull.stdout).strip()[-400:],
+                          old=old, new=_head(repo))
     new = _head(repo)
     changed = [ln for ln in git(repo, "diff", "--name-only", old, new).stdout.splitlines() if ln]
-    res = Result("updated", f"{old[:7]} → {new[:7]} ({len(changed)}개 파일)", old=old, new=new,
-                 changed=changed)
+    res = Result("updated", f"{old[:7]} → {new[:7]} ({len(changed)}개 파일)" + (f" — {note}" if note else ""),
+                 old=old, new=new, changed=changed)
     # 받는 동안 녹화가 새로 시작됐을 수 있으므로 여기서 다시 봅니다.
     busy = recording_now(state_dir) if state_dir is not None else ""
     if install_requirements and "requirements.txt" in changed:
@@ -206,6 +216,36 @@ def _update(repo, state_dir, remote, branch, install_requirements, restart_tasks
         else:
             res.restarted = restarter(repo)
     return res
+
+
+def _follow_rewrite(repo: Path, seen: str) -> str:
+    """원격 main 의 기록이 다시 쓰였을 때(개인정보를 지우려고 강제 푸시함) 새 기록으로 옮김.
+
+    git pull 은 옛 기록과 새 기록을 병합하려다 같은 줄이 서로 달라 충돌하고, 그러면 되돌리기만 반복해
+    이 PC 는 영영 업데이트를 못 받습니다. 그래서:
+      1. 지금 HEAD 를 로컬 가지 syncnote-before-rewrite-<시각> 으로 남김(올리지 않음)
+      2. 받아 둔 새 기록(FETCH_HEAD)으로 옮김. 커밋하지 않은 파일은 그대로(reset --keep)
+      3. 이 PC 에서만 만든 커밋(옛 원격에 없던 것, 병합 커밋 제외)을 차례로 다시 얹음. 충돌하면 그만두고
+         새 기록에 그대로 둠 — 그 커밋은 2 의 가지에 남아 있음
+    돌려주는 값은 기록에 남길 말. '실패' 로 시작하면 아무것도 바꾸지 않았음."""
+    mine = [c for c in git(repo, "rev-list", "--reverse", "--no-merges", f"{seen}..HEAD").stdout.split() if c]
+    keep = f"syncnote-before-rewrite-{time.strftime('%Y%m%d-%H%M%S')}"
+    if git(repo, "branch", keep, "HEAD").returncode != 0:
+        return "실패: 원격 기록이 다시 쓰였는데 지금 상태를 남겨 둘 가지를 만들지 못해 그대로 둠"
+    moved = git(repo, "reset", "--keep", "FETCH_HEAD")
+    if moved.returncode != 0:
+        git(repo, "branch", "-D", keep)
+        return "실패: 원격 기록이 다시 쓰였는데 커밋하지 않은 변경과 겹쳐 옮기지 못함(그대로 둠): " + \
+            (moved.stderr or moved.stdout).strip()[-300:]
+    for n, c in enumerate(mine):
+        if git(repo, "cherry-pick", "--allow-empty", "--keep-redundant-commits", c).returncode != 0:
+            git(repo, "cherry-pick", "--abort")
+            left = len(mine) - n
+            log.warning("원격 기록이 다시 쓰여 새 기록으로 옮겼고, 이 PC 의 커밋 %d개는 다시 얹지 못해 가지 %s 에 남겼습니다.",
+                        left, keep)
+            return f"원격 기록이 다시 쓰여 새 기록으로 옮김 · 이 PC 의 커밋 {left}개는 가지 {keep} 에 남김"
+    log.warning("원격 기록이 다시 쓰여 새 기록으로 옮겼습니다(이전 상태는 가지 %s).", keep)
+    return f"원격 기록이 다시 쓰여 새 기록으로 옮김(이 PC 의 커밋 {len(mine)}개 다시 얹음, 이전 상태는 가지 {keep})"
 
 
 def _pip_install(repo: Path) -> bool:

@@ -67,6 +67,7 @@ RULES: dict[tuple[str, str], int] = {
     ("POST", "/api/alfred/stop"): DONE, ("POST", "/api/sessions/revoke"): DONE,   # 막는 동작이라 승인 없이 바로
     ("POST", "/api/alfred/run"): BY_ACTION,
     ("POST", "/api/timetable"): APPROVED,
+    ("POST", "/api/courses"): DONE,               # 읽기만 함. 수업명을 주소에 남기지 않으려고 POST
 }
 # 분리 모드에서는 소유자 토큰을 웹으로 받지 않음(서버 PC 콘솔에서만) — 장악한 웹이 폐기 전에 먼저 쓰지 못하게
 SPLIT_CLOSED = {("POST", "/api/approve/token")}
@@ -79,7 +80,7 @@ SCHEMA: dict[str, frozenset[str]] = {
     "/api/gate/logout": frozenset(), "/api/approve/request": frozenset(), "/api/approve": frozenset({"code"}),
     "/api/approve/token": frozenset({"token"}), "/api/alfred/run": frozenset({"action", "opts"}),
     "/api/alfred/stop": frozenset(), "/api/sessions/revoke": frozenset(),
-    "/api/timetable": frozenset({"courses", "holidays", "base"}),
+    "/api/timetable": frozenset({"courses", "holidays", "base"}), "/api/courses": frozenset({"name", "course_id", "professor", "room", "days", "start", "end", "list"}),
     "/api/gate/totp": frozenset({"code"}), "/api/approve/totp": frozenset({"code"}),
     "/api/control/lock": frozenset(), "/api/control": frozenset({"action", "ip", "device", "code"}),
 }
@@ -465,6 +466,8 @@ class _Call:
                 n = self.gk.revoke_others(s)
                 c.audit.add("다른 접속 끊기", detail=f"{n}개", **who)
                 return _json(200, {"revoked": n})
+            if path == "/api/courses":
+                return _json(200, c.timetable.courses(data))
             if path == "/api/alfred/stop":
                 c.alfred.stop()
                 c.audit.add("작업 중지", **who)

@@ -35,11 +35,14 @@
   </section>
   <div class="save" id="save" hidden><span>저장하지 않은 변경</span><button type="button" class="btn" id="undo">되돌리기</button><button type="button" class="btn btn-primary" id="dosave">저장</button></div>
   <dialog id="ed" aria-labelledby="ed-h"><div class="dialog-body"><h2 id="ed-h" tabindex="-1" autofocus>수업 추가</h2>
-    <div class="field"><label for="c-name">수업명</label><input id="c-name" maxlength="100" autocomplete="off"></div>
+    <div class="field combo"><label for="c-name">수업명</label><div class="combo-box"><input id="c-name" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="c-list"><button type="button" class="combo-open" data-for="c-name" aria-label="eClass 과목 목록 펼치기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div></div>
+    <div class="field combo"><label for="c-id">eClass 과목코드</label><div class="combo-box"><input id="c-id" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="c-list"><button type="button" class="combo-open" data-for="c-id" aria-label="eClass 과목 목록 펼치기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div></div>
+    <div class="judge"><p class="sub" id="c-judge" role="status"></p><button type="button" class="btn" id="c-apply" hidden>적용</button></div>
+    <ul class="options" id="c-list" role="listbox" aria-label="eClass 과목" hidden></ul>
     <fieldset><legend>요일</legend><div class="pick" id="c-days"></div></fieldset>
     <div class="two"><div class="field"><label for="c-start">시작</label><input id="c-start" type="time"></div><div class="field"><label for="c-end">종료</label><input id="c-end" type="time"></div></div>
     <div class="two"><div class="field"><label for="c-room">강의실</label><input id="c-room" maxlength="100" autocomplete="off"></div><div class="field"><label for="c-prof">교수명</label><input id="c-prof" maxlength="100" autocomplete="off"></div></div>
-    <div class="two"><div class="field"><label for="c-id">eClass 과목코드</label><input id="c-id" maxlength="100" autocomplete="off"></div><div class="field"><label for="c-lang">언어</label><input id="c-lang" maxlength="100" autocomplete="off" placeholder="비우면 기본값"></div></div>
+    <div class="field"><label for="c-lang">언어</label><input id="c-lang" maxlength="100" autocomplete="off" placeholder="비우면 기본값"></div>
     <fieldset><legend>색</legend><div class="swatches" id="c-color"></div></fieldset>
     <div class="dialog-acts"><p class="err" id="ed-err" role="alert" hidden></p><button type="button" class="btn btn-danger" id="ed-del">삭제</button><button type="button" class="btn" id="ed-no">취소</button><button type="button" class="btn btn-primary" id="ed-ok">확인</button></div></div></dialog>
   <dialog id="hd" aria-labelledby="hd-h"><div class="dialog-body"><h2 id="hd-h" tabindex="-1" autofocus>휴일 추가</h2>

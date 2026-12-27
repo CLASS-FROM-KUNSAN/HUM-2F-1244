@@ -38,9 +38,14 @@
 승인 코드·소유자 확인·접속 링크가 모두 이 저장소를 쓰고, 바꾸면 **승인할 수 있는 사람도 바뀝니다**. 서버를 다시 켜야 적용됩니다.
 
 `publish_link = true`(기본)면 그 저장소 **설명란**에 `관리 서버: <URL>` 구간을 넣고,
-IP·포트가 바뀌면 그 구간만 고칩니다(다른 글은 그대로, 바뀐 때만 PATCH). 100.x 주소는 망 밖에서
+서버가 켜져 있는 동안 **5분마다** 설명란을 읽어, 링크가 없거나 IP·포트가 바뀌었으면 그 구간만 고칩니다(다른 글은 그대로).
+다른 PC 의 관리 서버 링크가 있고 그 서버가 열려 있으면 덮어쓰지 않습니다. 100.x 주소는 망 밖에서
 열리지 않지만 **공개 저장소면 기기 이름·주소는 보입니다**.
 미리 보기: `python -m syncnote admin-server --publish-only --dry-run`.
+
+**안 올라오면** 서버 PC 에서 `scripts\admin_link.bat`(지금 올리고 이유를 보여 줌)이나 `scripts\doctor.bat` 의 `관리 서버` 칸.
+흔한 까닭: 서버가 뜬 적이 없음 · Tailscale 로그인이 안 됨 · 토큰에 저장소 설정 권한이 없음(fine-grained 는
+**Administration 읽기·쓰기**. 릴리스 업로드는 이것 없이도 되므로 토큰이 멀쩡해 보임). 토큰이 안 되면 `gh` 로그인으로 한 번 더 해 봅니다.
 
 ## 관리 화면 (게이트 통과 뒤)
 
@@ -294,6 +299,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\admin_web_task.ps1 -
 `POST /api/gate/totp {code}`(경보 중) · `POST /api/approve/totp {code}` · `POST /api/control/lock` · `POST /api/control {action: clear|block|unblock, ip, device, code}`
 · `GET /api/overview` · `GET /api/alfred?since=N` · `POST /api/alfred/run {action,opts}` · `POST /api/alfred/stop`
 · `GET·POST /api/timetable`(저장은 읽을 때 받은 `base` 를 같이 보냄, 그사이 바뀌었으면 409 `conflict`)
+· `POST /api/courses {name,course_id,professor,room,days,start,end,list: ""|all|name|course_id}`(eClass 과목 목록과 판정, 읽기만. `eclass/catalog.py` 를 그대로 부름)
 · `POST /api/approve/request`(코드를 올림) · `POST /api/approve {code}` · `POST /api/approve/token {token}`(코드를 못 올렸을 때만) · `POST /api/sessions/revoke`. 자동 새로고침은 `&poll` 을 붙입니다.
 
 웹 쪽이 뚫렸다고 가정한 보강(정규화·연결표 확인·전역 상한·작업 하나 승인·잠금·`admin_web_guard.ps1`·remote-ops `admin.*`): [ADMIN_COMPROMISE.md](ADMIN_COMPROMISE.md)

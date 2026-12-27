@@ -294,6 +294,7 @@ class FakeTransport:
 
     def patch(self, path, payload):
         self.patches.append(payload)
+        self.desc = payload["description"]
 
 
 def test_publish_only_patches_when_changed():
@@ -306,6 +307,129 @@ def test_publish_only_patches_when_changed():
     assert link.publish(url, "o", "r", transport=FakeTransport(fail=True))[0] is False
     assert link.publish(url, "", "r")[0] is False
     assert link.server_url("100.64.0.1", 8765, https=True, dns_name="pc.tail0.ts.net") == "https://pc.tail0.ts.net:8765"
+
+
+def test_link_is_checked_every_five_minutes_and_put_back(tmp_path, monkeypatch):
+    """서버가 도는 동안 설명란을 5분마다 읽고, 누가 지우면 다시 올림. 그대로면 쓰지 않음."""
+    from types import SimpleNamespace as NS
+
+    from syncnote.admin_server import channel, server
+    from syncnote.stream import tailnet
+    t, naps, seen = FakeTransport("녹화"), [], []
+    node = NS(running=True, ipv4="100.64.0.1", dns_name="", host_name="pc", backend_state="Running")
+    monkeypatch.setattr(tailnet, "find_exe", lambda: "x")
+    monkeypatch.setattr(tailnet, "status", lambda _e: node)
+    monkeypatch.setattr(channel, "installed", lambda: False)
+    monkeypatch.setattr(server, "port_busy", lambda h, p: False)
+    monkeypatch.setattr(link, "_routes", lambda o, r: [t])
+    monkeypatch.setattr(server.web, "make_http", lambda *a: NS(serve_forever=lambda: None, shutdown=lambda: None))
+    for name in ("Keeper", "Watcher", "Sweeper"):
+        monkeypatch.setattr(server, name, lambda *a, **k: NS(start=lambda: None, stop=lambda: None, every=lambda *a: None, run=None, kick=None))
+    monkeypatch.setattr(server.console, "Console", lambda *a: NS(start=lambda: None, close=lambda: None))
+    monkeypatch.setattr(server, "forget_old_key", lambda: None)
+
+    def nap(sec):
+        naps.append(sec)
+        seen.append(t.desc)
+        if len(naps) == 2:
+            t.desc = "녹화"                                   # 누가 링크를 지움
+        if len(naps) == 4:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(server, "time", NS(sleep=nap, time=__import__("time").time))
+
+    class Cfg(dict):
+        data_dir = tmp_path
+    with pytest.raises(KeyboardInterrupt):
+        server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}))
+    assert naps == [300] * 4
+    assert all("http://100.64.0.1:8765" in d for d in seen) and len(t.patches) == 2
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_two_servers_do_not_keep_overwriting_each_other(monkeypatch, alive):
+    from syncnote.admin_server import server
+    monkeypatch.setattr(server, "port_busy", lambda h, p: alive and (h, p) == ("100.64.0.9", 8765))
+    t = FakeTransport("관리 서버: http://100.64.0.9:8765")
+    ok, msg = link.publish("http://100.64.0.1:8765", "o", "r", transport=t)
+    assert ok is not alive and len(t.patches) == (0 if alive else 1)
+    assert ("다른 PC" in msg) == alive
+    same = FakeTransport("관리 서버: http://100.64.0.1:9999")                     # 같은 PC 의 포트만 바뀜
+    monkeypatch.setattr(server, "port_busy", lambda h, p: True)
+    assert link.publish("http://100.64.0.1:8765", "o", "r", transport=same)[0]
+
+
+class NoRights(FakeTransport):
+    """릴리스는 올릴 수 있지만 저장소 설정은 못 바꾸는 로그인. quiet 면 gh 처럼 오류 없이 넘어감."""
+
+    def __init__(self, quiet: bool) -> None:
+        super().__init__("")
+        self.quiet = quiet
+
+    def patch(self, path, payload):
+        if not self.quiet:
+            raise RuntimeError("GitHub PATCH ... -> 403: Resource not accessible by personal access token")
+
+
+@pytest.mark.parametrize("quiet", [True, False])
+def test_link_failure_is_noticed_and_the_other_login_is_tried(monkeypatch, quiet):
+    url, good = "http://100.64.0.1:8765", FakeTransport()
+    monkeypatch.setattr(link, "_routes", lambda o, r: [NoRights(quiet)])
+    ok, why = link.publish(url, "o", "r")
+    assert not ok and "Administration" in why
+    monkeypatch.setattr(link, "_routes", lambda o, r: [NoRights(quiet), good])
+    assert link.publish(url, "o", "r")[0] and url in good.desc
+    monkeypatch.setattr(link, "_routes", lambda o, r: [])
+    assert link.publish(url, "o", "r") == (False, link.NO_LOGIN)
+
+
+def test_token_then_gh(monkeypatch):
+    from syncnote import incidents
+    rest = object.__new__(incidents.RestTransport)
+    monkeypatch.setattr(incidents, "make_transport", lambda o, r: rest)
+    monkeypatch.setattr(incidents, "gh_ready", lambda: True)
+    got = list(link._routes("o", "r"))
+    assert got[0] is rest and isinstance(got[1], incidents.GhTransport)
+
+
+def test_link_status_is_kept_for_doctor_and_logged_once(tmp_path, monkeypatch, caplog):
+    from syncnote.admin_server import server
+    cfg = {"admin_server.publish_link": True}
+    assert "뜬 적이 없습니다" in link.report(cfg, tmp_path)[0][2]
+    st = link.Status(tmp_path)
+    lines = []
+    monkeypatch.setattr(link.log, "warning", lambda m, *a: lines.append(m % a))
+    for _ in range(3):
+        st.write(ok=False, msg="권한이 없습니다", url="http://100.64.0.1:8765", repo="o/r")
+    assert len(lines) == 1 and "권한이 없습니다" in lines[0]
+    monkeypatch.setattr(server, "port_busy", lambda h, p: (h, p) == ("100.64.0.1", 8765))
+    rows = link.report(cfg, tmp_path)
+    assert [r[0] for r in rows] == ["O", "X"] and "권한이 없습니다" in rows[1][2]
+    st.write(ok=True, msg="", url="http://100.64.0.1:8765", repo="o/r")
+    assert [r[0] for r in link.report(cfg, tmp_path)] == ["O", "O"]
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_publish_only_tells_the_reason_and_exit_code(tmp_path, monkeypatch, capsys, works):
+    from types import SimpleNamespace as NS
+
+    from syncnote.admin_server import channel, server
+    from syncnote.stream import tailnet
+    monkeypatch.setattr(tailnet, "find_exe", lambda: "x")
+    monkeypatch.setattr(tailnet, "status", lambda _e: NS(running=True, ipv4="100.64.0.1", dns_name="pc.t.ts.net",
+                                                        host_name="pc", backend_state="Running"))
+    monkeypatch.setattr(channel, "installed", lambda: False)
+    monkeypatch.setattr(server, "port_busy", lambda h, p: False)
+    monkeypatch.setattr(link, "_routes", lambda o, r: [FakeTransport() if works else NoRights(True)])
+
+    class Cfg(dict):
+        data_dir = tmp_path
+    rc = server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}), publish_only=True)
+    out = capsys.readouterr().out
+    assert rc == (0 if works else 1) and "http://100.64.0.1:8765" in out and "열려 있지 않음" in out
+    assert ("[O]" in out) == works
+    monkeypatch.setattr(tailnet, "status", lambda _e: NS(running=False, ipv4="", dns_name="", host_name="", backend_state="NeedsLogin"))
+    assert server.run(Cfg({"github.owner": "o", "github.repo": "r", "admin_server": {}}), publish_only=True) == 1
+    assert "NeedsLogin" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("spec", "want"), [
@@ -833,6 +957,34 @@ def test_timetable_save_conflict_and_validation(web):
     assert 'machine_label = "keep-me"' in web.x["cfg"].read_text(encoding="utf-8")
     r = approved(c, web, lambda: c.req("POST", "/api/timetable", body))   # 옛 base 로 다시 → 덮어쓰지 않음
     assert r.status == 409 and r.json["error"] == "conflict"
+
+
+def test_course_picker_uses_the_shared_judgement(web, tmp_path):
+    """웹의 과목 목록과 판정은 eclass.catalog 를 그대로 부름. 로그인해야 보임."""
+    from types import SimpleNamespace as NS
+
+    from syncnote.eclass import catalog
+    d = tmp_path / "ec"
+    (d / "state").mkdir(parents=True)
+    for term, i in (("2026-1", "A1"), ("2026-2", "A2")):
+        catalog.save(d / "state", term, [NS(course_id=i, name="자료구조", professor="김비밀", open_type="normal")])
+    cfg = web.x["cfg"]
+    cfg.write_text(f"[general]\ndata_dir = '{d.as_posix()}'\n", encoding="utf-8")
+    body = {"name": "자료", "course_id": "", "list": "name"}
+    out = Client(web.server_address[1])
+    out.req("GET", "/api/gate")
+    assert out.req("POST", "/api/courses", body).status == 401
+    c = enter(web)
+    r = c.req("POST", "/api/courses", body)
+    found = catalog.from_config_file(cfg)
+    assert r.status == 200 and r.json["any"] and r.json["items"][0]["info"] == "김비밀"
+    v = r.json["verdict"]
+    assert v.pop("set")["professor"] == "김비밀" and v == catalog.judge("자료", "", found).as_dict()
+    assert [x["course_id"] for x in r.json["items"]] == [o.entry.id for o in catalog.options("자료", found)] == ["A2", "A1"]
+    assert c.req("POST", "/api/courses", {"name": "", "course_id": "", "list": "all"}).json["items"][0]["set"]["course_id"] == "A2"
+    assert c.req("POST", "/api/courses", {"name": "자료", "course_id": "", "list": ""}).json["items"] == []
+    for bad in ({"list": "x"}, {"name": 3}, {"name": "가" * 500}, {"extra": 1}, {"days": "mon"}, {"days": [1]}):
+        assert c.req("POST", "/api/courses", bad).status == 400, bad
 
 
 def test_revoke_others_and_audit(web):

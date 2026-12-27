@@ -88,12 +88,61 @@ def _remember_catalog(state_dir: Path, term: str, courses: list[dict]) -> None:
     try:
         path = catalog.save(state_dir, term, [
             SimpleNamespace(course_id=c["course_id"], name=_clean(c["name"]) or c["course_id"],
-                            open_type=c.get("open_type", "")) for c in courses])
+                            open_type=c.get("open_type", ""), professor=c.get("professor", ""),
+                            meetings=c.get("meetings"), note=c.get("note", "")) for c in courses])
     except Exception as exc:  # noqa: BLE001
         log.warning("과목 목록을 남기지 못했습니다(탐색은 계속): %s", exc)
         return
     # 시간표 편집기가 이 줄로 '목록을 받았다' 를 압니다. 문구를 바꾸면 gui 도 같이.
     print(f"과목 목록 {len(courses)}개를 남겼습니다: {path}", flush=True)
+
+
+def _read_schedule(br, site: Site, courses: list[dict], out_dir: Path, do_redact: bool,
+                   state_dir: Path | None = None) -> dict[str, list[str]]:
+    """courses 에 meetings·note 를 채움. 공개 수강편람(강의실 있음)이 먼저, 거기 없는 과목은 eClass 학습 시간표,
+    둘 다 하나도 못 읽었을 때만 과목마다 수업 계획서. 돌려주는 값 = 사람이 볼 것: unread(시간표에 있는데 못 읽음) ·
+    differ(두 곳의 시간이 다름)."""
+    from types import SimpleNamespace
+
+    from . import handbook, schedule
+    from .crawler import ACCOUNT_MENUS, _clean
+
+    if not schedule.allowed():
+        return {"unread": [], "differ": []}
+    rows = [SimpleNamespace(course_id=c["course_id"], name=_clean(c["name"]), professor=c["professor"]) for c in courses]
+    book = handbook.lookup([c["course_id"] for c in courses], state_dir) if state_dir is not None else {}
+    found: dict = {}
+    tables: list = []
+    try:
+        br.goto(site.base_url.rstrip("/") + ACCOUNT_MENUS[0][1])
+        _write(out_dir / "05-학습시간표.html", br.page.content(), do_redact)
+        tables = _eval_json(br.page, schedule.TABLES_JS)
+        found = schedule.read_week(tables, rows)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("학습 시간표를 읽지 못했습니다(탐색은 계속): %s", exc)
+    for c in courses:
+        cid = c["course_id"]
+        c["meetings"], c["note"] = (book[cid].meetings, book[cid].note) if cid in book else (found.get(cid), "")
+        if found or book:
+            continue
+        for key in ("syllabus", "course_info"):
+            try:
+                br.goto(site.menu_url(cid, key))
+                _write(out_dir / f"06-{cid[-5:]}-{key}.html", br.page.content(), do_redact)
+                got = schedule.read_plan(_eval_json(br.page, schedule.TABLES_JS))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("%s 화면을 읽지 못했습니다(탐색은 계속): %s", key, exc)
+                continue
+            if got:
+                c["meetings"] = got
+                break
+
+    def slots(ms) -> set:
+        return {(m.day, m.start, m.end) for m in schedule.tidy(schedule.Meeting(m.day, m.start, m.end) for m in ms)}
+    return {"unread": [r.name for r in schedule.unread(tables, rows, {**found, **book})] if found or book
+            else [r.name for r, c in zip(rows, courses, strict=True) if not c["meetings"]],
+            "differ": [r.name for r in rows if r.course_id in found and r.course_id in book and not book[r.course_id].note
+                       and slots(found[r.course_id]) != slots(book[r.course_id].meetings)]}
 
 
 def run(    site: Site,
@@ -109,6 +158,7 @@ def run(    site: Site,
     include_risky: bool = False,
     catalog_dir: Path | None = None,
     term: str = "",
+    use_handbook: bool = True,
 ) -> Path:
     """탐색을 수행하고 결과 폴더 경로를 돌려줍니다."""
     out_dir = Path(out_dir) / f"probe-{datetime.now():%Y%m%d-%H%M%S}"
@@ -162,7 +212,19 @@ def run(    site: Site,
         report["courses"] = courses
         log.info("과목 %d개를 찾았습니다.", len(courses))
         if catalog_dir is not None and courses:
+            told = _read_schedule(br, site, courses, out_dir, do_redact, catalog_dir if use_handbook else None)
             _remember_catalog(catalog_dir, term, courses)
+            timed = [c for c in courses if c.get("meetings")]
+            print(f"수업 시간을 읽은 과목 {len(timed)}/{len(courses)}개 · 강의실까지 {sum(all(m.room for m in c['meetings']) for c in timed)}개"
+                  f" · 매주 하는 수업이 아닌 과목 {sum(bool(c.get('note')) for c in courses)}개", flush=True)
+            if told["unread"]:
+                report["notes"].append("시간표에 있는데 수업 시간을 못 읽은 과목: " + ", ".join(told["unread"])
+                                       + " — 이 폴더의 05-학습시간표.html 을 보고 schedule.py 를 고치세요.")
+            if told["differ"]:
+                report["notes"].append("수강편람과 eClass 의 시간이 다른 과목: " + ", ".join(told["differ"])
+                                       + " — 수강편람 값을 남겼습니다. 바뀐 공지가 있는지 확인하세요.")
+        for c in courses:
+            c["meetings"] = [m.as_dict() for m in c.get("meetings") or []]
         if not courses:
             report["notes"].append(
                 "과목 목록을 찾지 못했습니다. select[name='courseDTO.courseId'] 선택자가 바뀌었을 수 있습니다."

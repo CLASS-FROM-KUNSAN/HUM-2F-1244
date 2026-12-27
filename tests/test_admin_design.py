@@ -115,6 +115,7 @@ def test_ios_date_and_time_boxes_are_drawn_like_the_others():
     """실기 2026-12-27(iPhone): 날짜·시각 칸이 안쪽 여백만큼 넓어져 옆 칸을 덮고 창 밖으로 나감."""
     rule = re.search(r"input\[type=date\],input\[type=time\]\{([^}]*)\}", UI).group(1)
     assert "-webkit-appearance:none" in rule and "min-width:0" in rule
+    assert "display:flex" in rule and "align-items:center" in rule, "block 이면 iPhone 에서 시각 글자가 위로 쏠림(실기 2026-12-27)"
     assert not re.search(r"repeat\(\d+,1fr\)|:1fr 1fr", UI), "1fr 은 내용보다 좁아지지 않음 → minmax(0,1fr)"
 
 

@@ -488,6 +488,38 @@ def test_editor_suggests_and_applies_an_eclass_course(app):
     assert ed.name.completer() is not None
 
 
+def test_editor_dropdown_fills_both_fields(app):
+    """어느 칸의 목록에서 골라도 수업명과 과목코드가 한 번에 채워짐(고르는 도중 줄이 바뀌지 않아야 함)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    for by_code in (0, 1):
+        ed = gui.CourseEditor(None, M.Course("", ["mon"]), "t", CATALOG)
+        ed.dlg.show()
+        pick = ed.pickers[by_code]
+        pick.action.trigger()
+        popup = pick.comp.popup()
+        assert popup.model().rowCount() == 3 and "2026-2" in popup.model().index(0, 0).data()
+        QTest.keyClick(popup, Qt.Key.Key_Down)
+        QTest.keyClick(popup, Qt.Key.Key_Down)
+        QTest.keyClick(popup, Qt.Key.Key_Return)
+        assert (ed.name.text(), ed.course_id.text()) == ("자료구조및알고리즘", "C002") and ed.dlg.isVisible()
+        assert ed.suggestion.text() == CAT.judge("자료구조및알고리즘", "C002", CATALOG).text
+        ed.name.setText("직접 쓴 과목")
+        ed.course_id.setText("ZZ9")                           # 목록에 없어도 그대로 저장
+        assert (ed.course().name, ed.course().course_id) == ("직접 쓴 과목", "ZZ9")
+        ed.dlg.close()
+
+
+def test_editor_fills_professor_room_and_time(app):
+    from syncnote.eclass import schedule
+    e = CAT.Entry("A", "자료구조", "2026-2", professor="김교수", meetings=tuple(schedule.parse_when("화·목 1~2교시(공학관 301)")))
+    ed = gui.CourseEditor(None, M.Course("", []), "t", [e])
+    ed.choose(e)
+    c = ed.course()
+    assert (c.professor, c.room, c.days, c.start, c.end) == ("김교수", "공학관 301", ["tue", "thu"], "09:10", "11:00")
+    assert "화·목 09:10~11:00" in ed.suggestion.text() and not c.problems()
+
+
 def test_editor_folder_only_course_fills_name_but_not_code(app):
     ed = gui.CourseEditor(None, M.Course("캡스톤", ["mon"]), "t", CATALOG)
     assert "코드 모름" in ed.suggestion.text()

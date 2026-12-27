@@ -35,7 +35,7 @@ from ..paths import (
     unique_path,
 )
 from ..state import Store, sha256_file, sha256_text
-from . import anon, filedown, singlefile, snapshot
+from . import anon, filedown, handbook, schedule, singlefile, snapshot
 from .browser import EclassBrowser
 from .urls import MENU_LABELS, MENU_LINK_TEXTS, RISKY_MENUS, Site
 
@@ -163,6 +163,8 @@ class Course:
     name: str
     professor: str = ""
     open_type: str = "normal"
+    meetings: list[schedule.Meeting] | None = None      # 요일·시각·강의실. None = 모름, [] = 매주 하는 수업이 없음
+    note: str = ""
 
     @property
     def slug(self) -> str:
@@ -331,7 +333,9 @@ class Crawler:
         message_boxes: Iterable[str] = ("RECEIVE",),
         screenshots: bool = True,
         capture_html: bool = True,
+        use_handbook: bool = True,
     ) -> None:
+        self.use_handbook = bool(use_handbook)
         self.br = browser
         self.screenshots = bool(screenshots)
         self.capture_html = bool(capture_html)
@@ -403,7 +407,7 @@ class Crawler:
         if include:
             # 1) 이름 일부로 걸리는 셀렉터는 예전처럼 걸리는 과목 전부.
             # 2) 하나도 안 걸린 셀렉터만 퍼지 매칭(띄어쓰기·음절 순서 무관)으로
-            #    최고 일치 과목 하나.
+            #    거의 같은 과목만(AUTO_THRESHOLD 이상, 똑같이 비슷하면 모두).
             # 3) 그래도 못 찾은 셀렉터가 하나라도 있으면 전 과목 수집으로 폴백.
             #    오타 하나로 원하던 과목이 통째로 빠지는 것보다 많이 받는 쪽이
             #    낫다는 결정(exclude 는 그대로 적용).
@@ -2236,6 +2240,8 @@ class Crawler:
                 elif key == "progress":
                     self.crawl_progress(course)
                 else:
+                    if key in ("syllabus", "course_info"):
+                        self.read_plan(course)
                     self.save_page_text(course, key)
             except Exception as exc:
                 msg = f"{course.name}/{label}: {exc}"
@@ -2243,6 +2249,39 @@ class Crawler:
                 self.stats.errors.append(msg)
             finally:
                 self.store.save()
+
+    def read_schedule(self, courses: list[Course]) -> None:
+        """과목마다 요일·시각·강의실. 공개 수강편람(강의실 있음) → 거기 없는 과목만 eClass 학습 시간표.
+        못 읽으면 모름으로 둠(수집은 계속). 읽은 내용은 로그에 적지 않습니다."""
+        if not courses or not schedule.allowed():
+            return
+        if self.use_handbook:
+            for cid, f in handbook.lookup([c.course_id for c in courses], self.layout.state).items():
+                c = next(c for c in courses if c.course_id == cid)
+                c.meetings, c.note = f.meetings, f.note
+        if all(c.meetings is not None for c in courses):
+            return
+        try:
+            self.br.goto(self.site.base_url.rstrip("/") + ACCOUNT_MENUS[0][1])
+            found = schedule.read_week(_eval_json(self.br.page, schedule.TABLES_JS), courses)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("학습 시간표를 읽지 못했습니다(수집은 계속): %s", type(exc).__name__)
+            return
+        for c in courses:
+            if c.meetings is None:
+                c.meetings = found.get(c.course_id)
+
+    def read_plan(self, course: Course) -> None:
+        """지금 열린 수업 계획서·과목 정보 화면에서. 학습 시간표에 없던 것만 채움."""
+        if not schedule.allowed() or course.note or (course.meetings and all(m.room for m in course.meetings)):
+            return
+        try:
+            got = schedule.read_plan(_eval_json(self.br.page, schedule.TABLES_JS))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("수업 계획서에서 시간을 읽지 못함: %s", type(exc).__name__)
+            return
+        if got:
+            course.meetings = schedule.with_rooms(course.meetings or [], got)
 
     def _remember_catalog(self, courses: list[Course]) -> None:
         """시간표 편집기가 네트워크 없이 과목코드를 채울 수 있게 목록을 남김.
@@ -2258,6 +2297,7 @@ class Crawler:
 
     def run(self, include: list[str], exclude: list[str]) -> Stats:
         every = self.list_courses()
+        self.read_schedule(every)
         self._remember_catalog(every)          # 거르기 전 전체 목록
         courses = self.filter_courses(every, include, exclude)
         if not courses:
@@ -2266,6 +2306,9 @@ class Crawler:
         log.info("대상 과목 %d개: %s", len(courses), ", ".join(c.name for c in courses))
         for course in courses:
             self.crawl_course(course)
+        self._remember_catalog(every)          # 수업 계획서에서 더 알아낸 것까지
+        if schedule.allowed():
+            log.info("수업 시간을 읽은 과목 %d/%d개", sum(bool(c.meetings) for c in every), len(every))
         # 쪽지는 과목에 딸린 것이 아니라 계정 단위라 루프 밖에서 한 번만.
         if self.menus.get("message"):
             for box in self.message_boxes:
