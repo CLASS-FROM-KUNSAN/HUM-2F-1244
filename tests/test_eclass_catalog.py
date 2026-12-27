@@ -10,15 +10,14 @@ def _c(cid, name, prof="홍교수", open_type="normal"):
     return SimpleNamespace(course_id=cid, name=name, professor=prof, open_type=open_type)
 
 
-def test_save_and_load_roundtrip_without_professor(tmp_path):
+def test_save_and_load_roundtrip(tmp_path):
     C.save(tmp_path, "2026-2", [_c("C001", "운동과건강"), _c("C002", "영어2", open_type="lesson"),
                                 _c("C001", "중복"), _c("", "코드없음")])
     raw = (tmp_path / C.FILE_NAME).read_text(encoding="utf-8")
-    assert "홍교수" not in raw                       # 사람 이름은 남기지 않음
     data = json.loads(raw)
     assert data["terms"]["2026-2"]["courses"] == [
-        {"id": "C001", "name": "운동과건강"},
-        {"id": "C002", "name": "영어2", "open_type": "lesson"}]
+        {"id": "C001", "name": "운동과건강", "professor": "홍교수"},
+        {"id": "C002", "name": "영어2", "open_type": "lesson", "professor": "홍교수"}]
     assert [(e.id, e.name, e.term, e.source) for e in C.load(tmp_path)] == [
         ("C001", "운동과건강", "2026-2", "eclass"), ("C002", "영어2", "2026-2", "eclass")]
 

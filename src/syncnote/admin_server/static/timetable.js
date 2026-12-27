@@ -1,4 +1,4 @@
-/* POST /api/courses {name,course_id,list} → {verdict,items}. 과목을 고르고 견주는 일은 서버(eclass/catalog.py)가 함. GUI 와 같은 함수
+/* POST /api/courses {수업 창의 칸들,list} → {verdict,items}. 과목을 고르고 견주는 일은 서버(eclass/catalog.py)가 함. GUI 와 같은 함수
    GET /api/timetable · POST /api/timetable {courses,holidays,base}. base 가 서버와 다르면 409 conflict */
 "use strict";
 const D=["mon","tue","wed","thu","fri","sat","sun"],K="월화수목금토일",PX=0.9;
@@ -73,28 +73,30 @@ for(const id of ["#ed","#hd"])$(id).addEventListener("keydown",e=>{if(e.key==="E
 const LIST=$("#c-list"),FIELD={"c-name":"name","c-id":"course_id"};
 let ask=0,wait=0,rows=[],at=-1,box=null;
 const fold=()=>{LIST.hidden=true;rows=[];at=-1;if(box){box.setAttribute("aria-expanded","false");box.removeAttribute("aria-activedescendant")}box=null};
-function choose(name,code){$("#c-name").value=name;$("#c-id").value=code;look()}
+const COL={name:"name",id:"course_id",prof:"professor",room:"room",start:"start",end:"end"};
+function choose(v){for(const k in COL)$("#c-"+k).value=v[COL[k]];document.querySelectorAll("#c-days input").forEach(x=>x.checked=v.days.includes(x.value));look()}
+const now=()=>({...Object.fromEntries(Object.keys(COL).map(k=>[COL[k],$("#c-"+k).value])),days:[...document.querySelectorAll("#c-days :checked")].map(x=>x.value)});
 function point(k){at=k;[...LIST.children].forEach((li,n)=>li.setAttribute("aria-selected",String(n===k)));const li=LIST.children[k];if(li){li.scrollIntoView({block:"nearest"});box.setAttribute("aria-activedescendant",li.id)}}
 /* input 이 없으면 판정만 새로. list = name | course_id | all */
 async function look(input,list=""){
   const n=++ask;clearTimeout(wait);if(!input)fold();
-  const r=await call("/api/courses",{name:$("#c-name").value,course_id:$("#c-id").value,list});
+  const r=await call("/api/courses",{...now(),list});
   if(n!==ask||!$("#ed").open)return;
   const v=r.ok?r.data.verdict:{tone:"dim",text:"과목 목록을 읽지 못했습니다. 직접 적어도 됩니다."},j=$("#c-judge"),a=$("#c-apply");
   j.textContent=v.text;if(v.tone&&v.tone!=="dim")j.dataset.tone=v.tone;else delete j.dataset.tone;
-  a.hidden=!v.apply;a.onclick=()=>choose(v.apply.name,v.apply.course_id);
+  a.hidden=!v.apply;a.onclick=()=>choose(v.set);
   document.querySelectorAll(".combo-open").forEach(b=>b.hidden=!r.ok||!r.data.any);
   fold();if(!input||!r.ok||!r.data.items.length)return;
   rows=r.data.items;box=input;box.setAttribute("aria-expanded","true");
   LIST.replaceChildren(...rows.map((c,k)=>{const li=el("li"),x=el("span"),s=c.score===null?"":`일치 ${c.score}%`;li.id="c-opt"+k;li.setAttribute("role","option");
-    x.append(el("b","",c.name),el("small","",[c.course_id||"코드 모름",c.term].filter(Boolean).join(" · ")));li.append(x,el("small","num",s));li.addEventListener("click",()=>choose(c.name,c.fill));return li}));
+    x.append(el("b","",c.name),el("small","",[c.course_id||"코드 모름",c.term].filter(Boolean).join(" · ")));if(c.info)x.append(el("small","",c.info));li.append(x,el("small","num",s));li.addEventListener("click",()=>choose(c.set));return li}));
   input.closest(".combo").append(LIST);LIST.hidden=false;LIST.scrollTop=0;point(-1);LIST.scrollIntoView({block:"nearest"});
 }
 for(const id in FIELD){const i=$("#"+id);
   i.addEventListener("input",()=>{++ask;clearTimeout(wait);wait=setTimeout(()=>look(i,FIELD[id]),150)});
   i.addEventListener("keydown",e=>{if(e.isComposing)return;const open=box===i;
     if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(open)point((at+(e.key==="ArrowDown"?1:rows.length+(at<0?0:-1)))%rows.length);else look(i,"all")}
-    else if(open&&e.key==="Enter"&&at>=0){e.preventDefault();e.stopPropagation();choose(rows[at].name,rows[at].fill)}
+    else if(open&&e.key==="Enter"&&at>=0){e.preventDefault();e.stopPropagation();choose(rows[at].set)}
     else if(open&&e.key==="Escape"){e.preventDefault();e.stopPropagation();fold()}
     else if(e.key==="Tab")fold()})}
 document.querySelectorAll(".combo-open").forEach(b=>b.addEventListener("click",()=>{const i=$("#"+b.dataset.for);if(box===i)fold();else look(i,"all")}));

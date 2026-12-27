@@ -307,18 +307,24 @@ class TimetableStore:
         """수업 창의 eClass 과목 목록과 판정. 고르고 견주는 일은 모두 eclass.catalog(서버 PC 편집기와 같은 함수).
         list: name | course_id = 그 칸에 적은 글과 가까운 것 · all = 전부 · 빈 값 = 판정만."""
         from ..eclass import catalog
-        name, cid, what = (_text(data.get(k, ""), w) for k, w in (("name", "수업명"), ("course_id", "과목코드"), ("list", "목록")))
+        now = {k: _text(data.get(k, ""), w) for k, w in (("name", "수업명"), ("course_id", "과목코드"), ("professor", "교수명"),
+                                                        ("room", "강의실"), ("start", "시작"), ("end", "종료"))}
+        what, days = data.get("list", ""), data.get("days", [])
         if what not in ("", "all", "name", "course_id"):
             raise AppError("bad_value", "목록 값을 확인하세요.")
+        if not isinstance(days, list) or len(days) > 7 or not all(isinstance(d, str) for d in days):
+            raise AppError("bad_value", "요일을 확인하세요.")
+        now["days"] = days
         found = catalog.from_config_file(self._path())
         rows = []
         if what == "all":
-            rows = catalog.options(name, found, rest=True)
-        elif what and (cid if what == "course_id" else name):
-            rows = catalog.options(cid if what == "course_id" else name, found)
-        return {"verdict": catalog.judge(name, cid, found).as_dict(), "any": bool(found),
-                "items": [{"name": o.entry.name, "course_id": o.entry.id, "term": o.entry.term,
-                           "fill": catalog.filled(o.entry, cid, found),
+            rows = catalog.options(now["name"], found, rest=True)
+        elif what and now[what]:
+            rows = catalog.options(now[what], found)
+        v = catalog.judge(now["name"], now["course_id"], found)
+        return {"verdict": {**v.as_dict(), "set": catalog.fill(v.apply, now, found) if v.apply else None}, "any": bool(found),
+                "items": [{"name": o.entry.name, "course_id": o.entry.id, "term": o.entry.term, "info": o.entry.info,
+                           "set": catalog.fill(o.entry, now, found),
                            "score": None if o.score is None else round(o.score * 100)} for o in rows[:MAX_COURSES]]}
 
     def write(self, data: dict) -> dict:

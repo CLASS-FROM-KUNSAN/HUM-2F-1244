@@ -88,12 +88,50 @@ def _remember_catalog(state_dir: Path, term: str, courses: list[dict]) -> None:
     try:
         path = catalog.save(state_dir, term, [
             SimpleNamespace(course_id=c["course_id"], name=_clean(c["name"]) or c["course_id"],
-                            open_type=c.get("open_type", "")) for c in courses])
+                            open_type=c.get("open_type", ""), professor=c.get("professor", ""),
+                            meetings=c.get("meetings", [])) for c in courses])
     except Exception as exc:  # noqa: BLE001
         log.warning("과목 목록을 남기지 못했습니다(탐색은 계속): %s", exc)
         return
     # 시간표 편집기가 이 줄로 '목록을 받았다' 를 압니다. 문구를 바꾸면 gui 도 같이.
     print(f"과목 목록 {len(courses)}개를 남겼습니다: {path}", flush=True)
+
+
+def _read_schedule(br, site: Site, courses: list[dict], out_dir: Path, do_redact: bool) -> list[str]:
+    """요일·시각·강의실. 학습 시간표 화면 → 못 찾은 과목만 수업 계획서. 돌려주는 값 = 못 읽은 과목명.
+    화면 원본을 남겨 두어, 모양이 달라 못 읽을 때 그 파일로 고칠 수 있게 합니다."""
+    from types import SimpleNamespace
+
+    from . import schedule
+    from .crawler import ACCOUNT_MENUS, _clean
+
+    if not schedule.allowed():
+        return []
+    rows = [SimpleNamespace(course_id=c["course_id"], name=_clean(c["name"]), professor=c["professor"]) for c in courses]
+    found: dict = {}
+    try:
+        br.goto(site.base_url.rstrip("/") + ACCOUNT_MENUS[0][1])
+        _write(out_dir / "05-학습시간표.html", br.page.content(), do_redact)
+        found = schedule.read_week(_eval_json(br.page, schedule.TABLES_JS), rows)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("학습 시간표를 읽지 못했습니다(탐색은 계속): %s", exc)
+    for c in courses:
+        cid = c["course_id"]
+        c["meetings"] = found.get(cid, [])
+        if c["meetings"] and all(m.room for m in c["meetings"]):
+            continue
+        for key in ("syllabus", "course_info"):
+            try:
+                br.goto(site.menu_url(cid, key))
+                _write(out_dir / f"06-{cid[-5:]}-{key}.html", br.page.content(), do_redact)
+                got = schedule.read_plan(_eval_json(br.page, schedule.TABLES_JS))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("%s 화면을 읽지 못했습니다(탐색은 계속): %s", key, exc)
+                continue
+            c["meetings"] = schedule.with_rooms(c["meetings"], got)
+            if got:
+                break
+    return [_clean(c["name"]) for c in courses if not c["meetings"]]
 
 
 def run(    site: Site,
@@ -162,7 +200,14 @@ def run(    site: Site,
         report["courses"] = courses
         log.info("과목 %d개를 찾았습니다.", len(courses))
         if catalog_dir is not None and courses:
+            missing = _read_schedule(br, site, courses, out_dir, do_redact)
             _remember_catalog(catalog_dir, term, courses)
+            print(f"수업 시간을 읽은 과목 {len(courses) - len(missing)}/{len(courses)}개", flush=True)
+            if missing:
+                report["notes"].append("수업 시간을 못 읽은 과목: " + ", ".join(missing)
+                                       + " — 이 폴더의 05-학습시간표.html 을 보고 schedule.py 를 고치세요.")
+        for c in courses:
+            c["meetings"] = [m.as_dict() for m in c.get("meetings", [])]
         if not courses:
             report["notes"].append(
                 "과목 목록을 찾지 못했습니다. select[name='courseDTO.courseId'] 선택자가 바뀌었을 수 있습니다."

@@ -4,8 +4,9 @@
 읽음). 시간표 편집기는 네트워크 없이 돌아야 하므로, 수집할 때 본 목록을
 `<data_dir>/state/eclass_courses.json` 에 남겨 두고 편집기가 그것을 읽습니다.
 
-남기는 것: 과목코드, 과목명, 개설 유형, 학기, 본 시각.
-남기지 않는 것: 교수 이름 — 사람 이름이라 필요 없는 곳에 두지 않습니다.
+남기는 것: 과목코드, 과목명, 개설 유형, 학기, 본 시각, 교수명, 수업(요일·시각·강의실).
+교수명과 수업은 이 PC 에서만 남깁니다. GitHub Actions 는 이 폴더를 저장소에 올리므로
+거기서는 남기지 않습니다(schedule.allowed).
 
 편집기가 쓰는 목록은 세 곳을 합칩니다(앞쪽이 우선).
   1. 위 파일(수집 때 본 목록, 코드 있음)
@@ -23,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..paths import ECLASS_NON_COURSE_DIRS
-from . import coursematch
+from . import coursematch, schedule
 
 FILE_NAME = "eclass_courses.json"
 
@@ -34,6 +35,13 @@ class Entry:
     name: str
     term: str = ""
     source: str = ""  # "eclass" | "config" | "folder"
+    professor: str = ""
+    meetings: tuple[schedule.Meeting, ...] = ()
+
+    @property
+    def info(self) -> str:
+        """'김교수 · 화 14:10~16:00 공학관 301'. 모르면 빈 글."""
+        return " · ".join(filter(None, (self.professor, schedule.text(self.meetings))))
 
     @property
     def label(self) -> str:
@@ -52,12 +60,16 @@ def save(state_dir: Path, term: str, courses: Iterable) -> Path:
     """이번 학기 목록을 저장. 다른 학기 목록은 남깁니다.
 
     courses 는 course_id·name 속성을 가진 것(crawler.Course)이면 됩니다.
-    open_type 이 있으면 같이 남깁니다. professor 는 일부러 버립니다.
+    open_type · professor · meetings 가 있으면 같이 남깁니다. 이번에 수업 시간을 못 읽은
+    과목은 지난번에 읽은 것을 그대로 둡니다.
     """
     path = Path(state_dir) / FILE_NAME
     data = _read_raw(path)
     rows = []
     seen: set[str] = set()
+    keep = schedule.allowed()
+    old = data["terms"].get(str(term))
+    before = {str(x.get("id")): x for x in (old.get("courses", []) if isinstance(old, dict) else []) if isinstance(x, dict)}
     for c in courses:
         cid = str(getattr(c, "course_id", "") or "").strip()
         name = str(getattr(c, "name", "") or "").strip()
@@ -68,6 +80,14 @@ def save(state_dir: Path, term: str, courses: Iterable) -> Path:
         open_type = str(getattr(c, "open_type", "") or "").strip()
         if open_type and open_type != "normal":
             row["open_type"] = open_type
+        if keep:
+            was = before.get(cid, {})
+            professor = str(getattr(c, "professor", "") or "").strip() or was.get("professor", "")
+            meetings = [m.as_dict() for m in getattr(c, "meetings", ()) or ()] or was.get("meetings", [])
+            if professor:
+                row["professor"] = professor
+            if meetings:
+                row["meetings"] = meetings
         rows.append(row)
     data.setdefault("terms", {})[str(term)] = {
         "seen_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -106,7 +126,8 @@ def load(state_dir: Path) -> list[Entry]:
         for row in block.get("courses", []) if isinstance(block, dict) else []:
             if isinstance(row, dict) and str(row.get("id", "")).strip():
                 out.append(Entry(str(row["id"]).strip(), str(row.get("name", "")).strip(),
-                                 str(term), "eclass"))
+                                 str(term), "eclass", str(row.get("professor", "") or "").strip(),
+                                 tuple(m for x in row.get("meetings") or [] if (m := schedule.from_dict(x)))))
     return out
 
 
@@ -252,6 +273,27 @@ def filled(entry: Entry, course_id: str, entries: Iterable[Entry]) -> str:
     return entry.id or ("" if any(e.id == cid for e in entries) else cid)
 
 
+def fill(entry: Entry, now: dict, entries: list[Entry]) -> dict:
+    """과목을 고른 뒤 수업 창의 칸들. now·결과 = name course_id professor room days start end.
+
+    직접 적은 값은 그대로 둡니다. 바꾸는 것은 빈 칸과, 다른 과목을 골랐을 때 채워졌던 값뿐입니다.
+    시간이 두 가지 이상이면 지금 적힌 시간에 맞는 것, 없으면 첫 번째를 씁니다.
+    """
+    out = {**now, "name": entry.name, "course_id": filled(entry, now["course_id"], entries)}
+    mine = schedule.groups(entry.meetings)
+    known = {g for e in entries for g in schedule.groups(e.meetings)}
+    slot = (tuple(now["days"]), now["start"], now["end"])
+    if not now["professor"] or now["professor"] in {e.professor for e in entries}:
+        out["professor"] = entry.professor
+    at = next((g for g in mine if g[:3] == slot), None)
+    if at is None and (not now["days"] or slot in {g[:3] for g in known}):
+        at = mine[0] if mine else ((), now["start"], now["end"], "")
+        out["days"], out["start"], out["end"] = list(at[0]), at[1], at[2]
+    if at is not None and (not now["room"] or now["room"] in {g[3] for g in known}):
+        out["room"] = at[3]
+    return out
+
+
 @dataclass(frozen=True)
 class Verdict:
     """수업 창의 'eClass' 줄. GUI 와 웹이 이 값을 그대로 보여 줌."""
@@ -278,7 +320,8 @@ def judge(name: str, course_id: str, entries: list[Entry]) -> Verdict:
     own = next((e for e in entries if cid and e.id == cid), None)
     if own is not None:
         if own.name.strip() == name:
-            return Verdict("linked", "ok", f"✔ 연결됨: {own.label}")
+            return Verdict("linked", "ok", f"✔ 연결됨: {own.label}" + (f" · {own.info}" if own.info else "")
+                           + (" · 시간이 여러 가지라 수업을 따로 추가하세요" if len(schedule.groups(own.meetings)) > 1 else ""))
         same = coursematch.ratio(name, own.name) if name else 0.0
         other = suggest(name, entries)                     # 이름은 다른 과목과 확실히 더 맞는가
         if not name or same >= coursematch.DEFAULT_THRESHOLD and not (

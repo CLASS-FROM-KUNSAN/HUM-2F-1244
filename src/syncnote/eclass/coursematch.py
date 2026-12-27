@@ -42,7 +42,7 @@ _TYPO = 0.6             # 자모 하나만 다른 음절
 _PIECE = re.compile(r"[^\W\d_가-힣]+|\d+|[가-힣]")
 
 
-def _squash(text: str) -> str:
+def squash(text: str) -> str:
     """전각·대소문자·띄어쓰기·구두점을 없앤 글."""
     return "".join(ch for ch in unicodedata.normalize("NFKC", text or "").casefold() if ch.isalnum())
 
@@ -65,7 +65,7 @@ def _typo(a: str, b: str) -> bool:
 
 def ratio(query: str, candidate: str) -> float:
     """두 문자열의 일치율 ∈ [0,1]. 순서/공백 무관."""
-    sq, sc = _squash(query), _squash(candidate)
+    sq, sc = squash(query), squash(candidate)
     if not sq or not sc:
         return 0.0
     if sq == sc:
@@ -140,8 +140,8 @@ def select(
             continue
 
         # (1) 과목코드 정확 일치 — 가장 확실.
-        nsel = _squash(sel)
-        exact = next((c for c in courses if _squash(id_of(c)) == nsel and nsel), None)
+        nsel = squash(sel)
+        exact = next((c for c in courses if squash(id_of(c)) == nsel and nsel), None)
         if exact is not None:
             m = Match(sel, exact, 1.0)
             result.matches.append(m)

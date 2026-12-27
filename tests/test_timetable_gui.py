@@ -510,6 +510,16 @@ def test_editor_dropdown_fills_both_fields(app):
         ed.dlg.close()
 
 
+def test_editor_fills_professor_room_and_time(app):
+    from syncnote.eclass import schedule
+    e = CAT.Entry("A", "자료구조", "2026-2", professor="김교수", meetings=tuple(schedule.parse_when("화·목 1~2교시(공학관 301)")))
+    ed = gui.CourseEditor(None, M.Course("", []), "t", [e])
+    ed.choose(e)
+    c = ed.course()
+    assert (c.professor, c.room, c.days, c.start, c.end) == ("김교수", "공학관 301", ["tue", "thu"], "09:10", "11:00")
+    assert "화·목 09:10~11:00" in ed.suggestion.text() and not c.problems()
+
+
 def test_editor_folder_only_course_fills_name_but_not_code(app):
     ed = gui.CourseEditor(None, M.Course("캡스톤", ["mon"]), "t", CATALOG)
     assert "코드 모름" in ed.suggestion.text()

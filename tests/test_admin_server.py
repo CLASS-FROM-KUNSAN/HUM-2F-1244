@@ -836,7 +836,7 @@ def test_timetable_save_conflict_and_validation(web):
 
 
 def test_course_picker_uses_the_shared_judgement(web, tmp_path):
-    """웹의 과목 목록과 판정은 eclass.catalog 를 그대로 부름. 로그인해야 하고, 교수명은 없음."""
+    """웹의 과목 목록과 판정은 eclass.catalog 를 그대로 부름. 로그인해야 보임."""
     from types import SimpleNamespace as NS
 
     from syncnote.eclass import catalog
@@ -853,12 +853,13 @@ def test_course_picker_uses_the_shared_judgement(web, tmp_path):
     c = enter(web)
     r = c.req("POST", "/api/courses", body)
     found = catalog.from_config_file(cfg)
-    assert r.status == 200 and r.json["any"] and "김비밀" not in r.body.decode()
-    assert r.json["verdict"] == catalog.judge("자료", "", found).as_dict()
+    assert r.status == 200 and r.json["any"] and r.json["items"][0]["info"] == "김비밀"
+    v = r.json["verdict"]
+    assert v.pop("set")["professor"] == "김비밀" and v == catalog.judge("자료", "", found).as_dict()
     assert [x["course_id"] for x in r.json["items"]] == [o.entry.id for o in catalog.options("자료", found)] == ["A2", "A1"]
-    assert c.req("POST", "/api/courses", {"name": "", "course_id": "", "list": "all"}).json["items"][0]["fill"] == "A2"
+    assert c.req("POST", "/api/courses", {"name": "", "course_id": "", "list": "all"}).json["items"][0]["set"]["course_id"] == "A2"
     assert c.req("POST", "/api/courses", {"name": "자료", "course_id": "", "list": ""}).json["items"] == []
-    for bad in ({"list": "x"}, {"name": 3}, {"name": "가" * 500}, {"extra": 1}):
+    for bad in ({"list": "x"}, {"name": 3}, {"name": "가" * 500}, {"extra": 1}, {"days": "mon"}, {"days": [1]}):
         assert c.req("POST", "/api/courses", bad).status == 400, bad
 
 

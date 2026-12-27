@@ -80,7 +80,7 @@ SCHEMA: dict[str, frozenset[str]] = {
     "/api/gate/logout": frozenset(), "/api/approve/request": frozenset(), "/api/approve": frozenset({"code"}),
     "/api/approve/token": frozenset({"token"}), "/api/alfred/run": frozenset({"action", "opts"}),
     "/api/alfred/stop": frozenset(), "/api/sessions/revoke": frozenset(),
-    "/api/timetable": frozenset({"courses", "holidays", "base"}), "/api/courses": frozenset({"name", "course_id", "list"}),
+    "/api/timetable": frozenset({"courses", "holidays", "base"}), "/api/courses": frozenset({"name", "course_id", "professor", "room", "days", "start", "end", "list"}),
     "/api/gate/totp": frozenset({"code"}), "/api/approve/totp": frozenset({"code"}),
     "/api/control/lock": frozenset(), "/api/control": frozenset({"action", "ip", "device", "code"}),
 }

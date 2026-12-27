@@ -549,8 +549,10 @@ class _OptionModel(QAbstractListModel):
         if not index.isValid() or index.row() >= len(self.rows):
             return None
         o = self.rows[index.row()]
-        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
-            return o.label
+        if role == Qt.ItemDataRole.DisplayRole:
+            return o.label + (f" · {o.entry.info}" if o.entry.info else "")
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return "\n".join(filter(None, (o.label, o.entry.info)))
         if role == Qt.ItemDataRole.EditRole:
             return (o.entry.id or self.edit.text()) if self.by_code else o.entry.name
         return None
@@ -710,9 +712,15 @@ class CourseEditor:
             self.choose(self._verdict.apply)
 
     def choose(self, entry: eclass_catalog.Entry) -> None:
-        code = eclass_catalog.filled(entry, self.course_id.text(), self.catalog)
-        self.name.setText(entry.name)
-        self.course_id.setText(code)
+        c = self.course()
+        v = eclass_catalog.fill(entry, {k: getattr(c, k) for k in ("name", "course_id", "professor", "room", "days", "start", "end")},
+                                self.catalog)
+        for edit, key in ((self.name, "name"), (self.course_id, "course_id"), (self.professor, "professor"), (self.room, "room")):
+            edit.setText(v[key])
+        for cb, d in zip(self.days, M.DAYS, strict=True):
+            cb.setChecked(d in v["days"])
+        for box, key in ((self.start, "start"), (self.end, "end")):
+            box.setTime(QTime.fromString(v[key], "HH:mm"))
 
     def _pick(self, hex_: str) -> None:
         self.color = hex_.upper()
@@ -1074,7 +1082,11 @@ class LinkDialog(QDialog):
             entry = self.coded[n] if isinstance(n, int) and n >= 0 else None
             if self.table.item(r, 0).checkState() != Qt.CheckState.Checked or entry is None:
                 continue
-            new.courses[idx] = new.courses[idx].copy(name=entry.name, course_id=entry.id)
+            old = new.courses[idx]                  # 시간은 그대로. 비어 있는 교수명·강의실만 채움
+            v = eclass_catalog.fill(entry, {k: getattr(old, k) for k in ("name", "course_id", "professor", "room", "days",
+                                                                         "start", "end")}, self.coded)
+            new.courses[idx] = old.copy(name=entry.name, course_id=entry.id, professor=old.professor or v["professor"],
+                                        room=old.room or v["room"])
             self.applied += 1
         return new if self.applied else None
 
